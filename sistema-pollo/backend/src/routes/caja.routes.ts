@@ -34,6 +34,13 @@ router.post(
   })
 );
 
+router.get(
+  '/pedidos-dia',
+  ruta(async (_req, res) => {
+    res.json(await caja.pedidosDelDia());
+  })
+);
+
 router.post(
   '/cobrar',
   body('pedidoId').isInt({ min: 1 }).toInt(),

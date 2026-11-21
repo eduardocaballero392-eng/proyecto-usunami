@@ -18,17 +18,27 @@ const HASH_FALSO = bcrypt.hashSync('usuario-inexistente', 10);
 
 const respuestaSesion =(u: UsuarioSesion) => ({ token: firmarToken(u), usuario: u });
 
-/** RF-001: login del personal (ADMIN, CAJERO, cocina) con usuario y contraseña. */
-export const loginPersonal = async (usuario: string, password: string) => {
+/** RF-001: login del personal (ADMIN, CAJERO, cocina) con usuario y contraseña.
+ *  rolEsperado: el área que seleccionó el usuario en la pantalla de login.
+ *  Si se indica, el rol del usuario debe coincidir (ADMIN puede entrar a cualquier área).
+ */
+export const loginPersonal = async (usuario: string, password: string, rolEsperado?: Rol) => {
   const u = await consultarUno<FilaUsuario>(
     "SELECT * FROM usuarios WHERE usuario = ? AND rol <> 'MOZO' LIMIT 1",
     [usuario]
   );
-  // Comparar siempre (aunque no exista) para no revelar qué usuarios existen por tiempo de respuesta
+  // Comparar siempre para no revelar qué usuarios existen por tiempo de respuesta
   const hash = u?.password ?? HASH_FALSO;
   const ok = await bcrypt.compare(password, hash);
   if (!u || !ok) throw new UnauthorizedError('Usuario o contraseña incorrectos');
   if (!u.activo) throw new UnauthorizedError('Tu usuario está desactivado');
+
+  // Validar área: el rol del usuario debe coincidir EXACTAMENTE con el área seleccionada.
+  // Sin excepciones — ni el ADMIN puede entrar desde otro área.
+  if (rolEsperado && u.rol !== rolEsperado) {
+    throw new UnauthorizedError('Estas credenciales no corresponden al área seleccionada');
+  }
+
   return respuestaSesion({ id: u.id_usuarios, nombre: u.nombre, rol: u.rol });
 };
 

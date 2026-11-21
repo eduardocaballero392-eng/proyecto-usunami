@@ -324,3 +324,71 @@ export const obtenerPedido = async (pedidoId: number, usuario: UsuarioSesion) =>
   const comprobante = await consultar('SELECT serie, numero, total, creadoEn FROM comprobantes WHERE pedidoId = ?', [pedidoId]);
   return { ...p, pagos, comprobante: comprobante[0] ?? null };
 };
+
+/** Pedidos del día (ABIERTO + PAGADO), opcionalmente filtrados por área de producción.
+ *  Ordenados por hora de creación ASC para que cocina los vea en orden de llegada. */
+export const listarPedidosDia = async (areaNombre?: string) => {
+  const hoy = new Date().toLocaleDateString('es-PE', {
+    timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).split('/').reverse().join('-');
+  const inicio = `${hoy} 00:00:00`;
+  const fin    = `${hoy} 23:59:59`;
+
+  // Si se filtra por área, traemos solo pedidos que tengan al menos un ítem de esa área
+  const filtroArea = areaNombre
+    ? `AND EXISTS (
+         SELECT 1 FROM detalle_pedidos d2
+         JOIN areas a2 ON a2.id_areas = d2.areaId
+         WHERE d2.pedidoId = p.id_pedidos AND d2.anulado = 0 AND a2.nombre = ?
+       )`
+    : '';
+  const params: unknown[] = areaNombre
+    ? [inicio, fin, areaNombre]
+    : [inicio, fin];
+
+  const pedidos = await consultar(
+    `${SELECT_PEDIDO}
+      WHERE p.estado IN ('ABIERTO','PAGADO')
+        AND p.creadoEn >= ? AND p.creadoEn <= ?
+        ${filtroArea}
+      GROUP BY p.id_pedidos
+      ORDER BY p.creadoEn ASC`,
+    params
+  );
+
+  if (!pedidos.length) return [];
+
+  const ids = pedidos.map((p: { id_pedidos: number }) => p.id_pedidos);
+  const ph  = ids.map(() => '?').join(',');
+
+  const [items] = await Promise.all([
+    consultar(
+      `SELECT d.id_detalle_pedidos, d.pedidoId, pr.nombre AS productoNombre,
+              a.nombre AS areaNombre, d.cantidad, d.precioUnitario, d.recargoUnitario,
+              d.ronda, d.nota, d.anulado, d.motivoAnulacion,
+              GROUP_CONCAT(dpo.nombre ORDER BY dpo.nombre SEPARATOR ', ') AS opciones
+         FROM detalle_pedidos d
+         JOIN productos pr ON pr.id_productos = d.productoId
+         JOIN areas a      ON a.id_areas = d.areaId
+         LEFT JOIN detalle_pedido_opciones dpo ON dpo.detallePedidoId = d.id_detalle_pedidos
+        WHERE d.pedidoId IN (${ph})
+        GROUP BY d.id_detalle_pedidos
+        ORDER BY d.ronda, d.id_detalle_pedidos`,
+      ids
+    ),
+  ]);
+
+  return pedidos.map((p: { id_pedidos: number; total: string; mesas: string | null; [k: string]: unknown }) => ({
+    ...p,
+    total: aNumero(p.total),
+    mesas: p.mesas ? String(p.mesas).split(',').map(Number) : [],
+    items: items
+      .filter((i: { pedidoId: number }) => i.pedidoId === p.id_pedidos)
+      .map((i: { precioUnitario: string; recargoUnitario: string; anulado: number; [k: string]: unknown }) => ({
+        ...i,
+        precioUnitario:  aNumero(i.precioUnitario),
+        recargoUnitario: aNumero(i.recargoUnitario),
+        anulado: Boolean(i.anulado),
+      })),
+  }));
+};

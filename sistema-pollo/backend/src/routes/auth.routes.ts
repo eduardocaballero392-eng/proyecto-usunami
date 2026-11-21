@@ -14,9 +14,11 @@ router.post(
   limitador,
   body('usuario').isString().trim().notEmpty().withMessage('Ingresa tu usuario'),
   body('password').isString().notEmpty().withMessage('Ingresa tu contraseña'),
+  body('rol').optional({ values: 'falsy' }).isString().trim(),
   validar,
   ruta(async (req, res) => {
-    res.json(await auth.loginPersonal(req.body.usuario, req.body.password));
+    const rolEsperado = req.body.rol ? (req.body.rol.toUpperCase() as Rol) : undefined;
+    res.json(await auth.loginPersonal(req.body.usuario, req.body.password, rolEsperado));
   })
 );
 

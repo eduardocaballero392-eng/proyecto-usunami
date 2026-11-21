@@ -1,30 +1,52 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Ban, LayoutDashboard, LogOut, Plus, Printer, RefreshCw, Trash2, Wallet } from 'lucide-react';
+import { AlertTriangle, Ban, ChevronDown, ChevronUp, LayoutDashboard, LogOut, Plus, Printer, RefreshCw, Trash2, Wallet } from 'lucide-react';
 import api, { mensajeError } from '../../api/cliente';
 import { MetodoPago, Pedido, Turno } from '../../api/tipos';
 import { useAuth } from '../../context/AuthContext';
 import { Aviso, Boton, Campo, EstadoImpresion, Modal, Spinner, Tarjeta, useDatos } from '../../components/ui';
-import { S, horaDe, minutosDesde, tituloPedido } from '../../utils/formato';
+import { S, fechaHora, horaDe, minutosDesde, tituloPedido } from '../../utils/formato';
 
 interface ImpresionCola { id_impresiones: number; pedidoId: number | null; tipo: string; area: string; estado: 'ERROR'; intentos: number; error: string | null; creadoEn: string }
+
+interface PedidoDia {
+  id_pedidos: number; tipo: string; estado: string; total: number;
+  mozoNombre: string; mesas: string | null; comprobante: string | null;
+  observacion: string | null; pagadoEn: string; metodos: string | null;
+}
 
 const Caja = () => {
   const { usuario, salir } = useAuth();
   const turno = useDatos(() => api.get<Turno | null>('/caja/turno').then((r) => r.data));
   const pedidos = useDatos(() => api.get<Pedido[]>('/pedidos/activos').then((r) => r.data), [], 15_000);
+  const pedidosDia = useDatos(() => api.get<PedidoDia[]>('/caja/pedidos-dia').then((r) => r.data), [], 60_000);
   const errores = useDatos(() => api.get<ImpresionCola[]>('/admin/impresiones', { params: { estado: 'ERROR' } }).then((r) => r.data), [], 30_000);
   const [seleccionado, setSeleccionado] = useState<number | null>(null);
   const [cobrando, setCobrando] = useState<Pedido | null>(null);
   const [cerrando, setCerrando] = useState(false);
   const [aviso, setAviso] = useState<{ tipo: 'error' | 'exito'; texto: string } | null>(null);
+  const [mostrarHistorial, setMostrarHistorial] = useState(false);
+  const [reimprimiendo, setReimprimiendo] = useState<number | null>(null);
 
   const refrescar = () => {
     pedidos.recargar(true);
     turno.recargar(true);
     errores.recargar(true);
+    pedidosDia.recargar(true);
   };
   const pedidoSel = pedidos.datos?.find((p) => p.id_pedidos === seleccionado) ?? null;
+
+  const reimprimir = async (pedidoId: number) => {
+    setReimprimiendo(pedidoId);
+    try {
+      await api.post(`/pedidos/${pedidoId}/reimprimir`);
+      setAviso({ tipo: 'exito', texto: 'Boleta reenviada a impresora' });
+    } catch (e) {
+      setAviso({ tipo: 'error', texto: mensajeError(e) });
+    } finally {
+      setReimprimiendo(null);
+    }
+  };
 
   return (
     <div className="min-h-screen">
@@ -109,6 +131,73 @@ const Caja = () => {
             })}
           </div>
         )}
+
+        {/* Pedidos del día — historial cobrados */}
+        <div className="mt-6">
+          <button
+            onClick={() => setMostrarHistorial((v) => !v)}
+            className="flex w-full items-center justify-between rounded-2xl border border-borde bg-superficie px-4 py-3 text-left hover:bg-fondo"
+          >
+            <span className="font-semibold">
+              Pedidos del día{' '}
+              <span className="font-normal text-tinta-3">({pedidosDia.datos?.length ?? 0} cobrados)</span>
+            </span>
+            {mostrarHistorial
+              ? <ChevronUp className="h-4 w-4 text-tinta-3" />
+              : <ChevronDown className="h-4 w-4 text-tinta-3" />
+            }
+          </button>
+
+          {mostrarHistorial && (
+            <div className="mt-2">
+              {pedidosDia.cargando && !pedidosDia.datos ? (
+                <Spinner />
+              ) : !pedidosDia.datos?.length ? (
+                <Tarjeta><p className="py-4 text-center text-sm text-tinta-3">Aún no hay pedidos cobrados hoy</p></Tarjeta>
+              ) : (
+                <Tarjeta className="!p-0">
+                  <ul className="divide-y divide-borde">
+                    {pedidosDia.datos.map((p) => {
+                      const titulo =
+                        p.tipo === 'MESA'   ? `Mesa ${p.mesas ?? '—'}` :
+                        p.tipo === 'LLEVAR' ? 'Para llevar' : 'Delivery';
+                      return (
+                        <li key={p.id_pedidos} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="font-medium">{titulo}</span>
+                              <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800 dark:bg-green-900/40 dark:text-green-300">
+                                Cobrado
+                              </span>
+                              {p.comprobante && (
+                                <span className="text-xs text-tinta-3">{p.comprobante}</span>
+                              )}
+                            </div>
+                            <p className="mt-0.5 text-sm text-tinta-3">
+                              {p.mozoNombre} · {fechaHora(p.pagadoEn)}
+                              {p.metodos && ` · ${p.metodos}`}
+                              {p.observacion && ` · ${p.observacion}`}
+                            </p>
+                          </div>
+                          <span className="num font-semibold">{S(p.total)}</span>
+                          <Boton
+                            variante="secundario"
+                            className="text-sm"
+                            cargando={reimprimiendo === p.id_pedidos}
+                            onClick={() => reimprimir(p.id_pedidos)}
+                            title="Volver a imprimir la boleta"
+                          >
+                            <Printer className="h-4 w-4" /> Reimprimir
+                          </Boton>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </Tarjeta>
+              )}
+            </div>
+          )}
+        </div>
       </main>
 
       {pedidoSel && (

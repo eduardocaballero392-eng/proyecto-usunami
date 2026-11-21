@@ -120,7 +120,8 @@ const Login = () => {
     setEnviando(true);
     setError('');
     try {
-      const u = await loginPersonal(usuario.trim(), password);
+      // Pasamos el rol del área seleccionada para que el backend valide que coincida
+      const u = await loginPersonal(usuario.trim(), password, cargo?.rol);
       navegar(inicioPorRol(u.rol), { replace: true });
     } catch (err) {
       setError(mensajeError(err));

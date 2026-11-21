@@ -46,6 +46,14 @@ router.get(
 );
 
 router.get(
+  '/pedidos/dia',
+  ruta(async (req, res) => {
+    const area = req.query.area as string | undefined;
+    res.json(await pedidos.listarPedidosDia(area));
+  })
+);
+
+router.get(
   '/pedidos/:id',
   idPedido,
   validar,

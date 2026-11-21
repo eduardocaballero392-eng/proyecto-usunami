@@ -5,7 +5,7 @@ import { Rol, UsuarioSesion } from '../api/tipos';
 interface AuthContexto {
   usuario: UsuarioSesion | null;
   cargando: boolean;
-  loginPersonal: (usuario: string, password: string) => Promise<UsuarioSesion>;
+  loginPersonal: (usuario: string, password: string, rol?: Rol) => Promise<UsuarioSesion>;
   loginMozo: (id: number, pin?: string) => Promise<UsuarioSesion>;
   loginPorPin: (id: number, pin?: string) => Promise<UsuarioSesion>;
   salir: () => void;
@@ -52,8 +52,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     return u;
   };
 
-  const loginPersonal = async (u: string, password: string) => {
-    const { data } = await api.post('/auth/login', { usuario: u, password });
+  const loginPersonal = async (u: string, password: string, rol?: Rol) => {
+    const { data } = await api.post('/auth/login', { usuario: u, password, ...(rol ? { rol } : {}) });
     return iniciar(data.token, data.usuario);
   };
 

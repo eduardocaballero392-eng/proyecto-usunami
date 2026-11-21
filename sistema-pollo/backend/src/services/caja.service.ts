@@ -249,6 +249,49 @@ export const cobrar = async (pedidoId: number, pagos: PagoSolicitud[], usuario: 
   };
 };
 
+/** Pedidos cobrados hoy (para reimpresión de boletas desde Caja). */
+export const pedidosDelDia = async () => {
+  const hoy = new Date().toLocaleDateString('es-PE', { timeZone: 'America/Lima', year: 'numeric', month: '2-digit', day: '2-digit' }).split('/').reverse().join('-');
+  const inicio = `${hoy} 00:00:00`;
+  const fin    = `${hoy} 23:59:59`;
+
+  const filas = await consultar<{
+    id_pedidos: number; tipo: string; estado: string; total: string;
+    mozoNombre: string; mesas: string | null; comprobante: string | null;
+    observacion: string | null; pagadoEn: string; metodos: string | null;
+  }>(
+    `SELECT p.id_pedidos, p.tipo, p.estado, p.total,
+            u.nombre AS mozoNombre,
+            GROUP_CONCAT(DISTINCT m.numero ORDER BY m.numero SEPARATOR ', ') AS mesas,
+            CONCAT(c.serie, '-', LPAD(c.numero, 8, '0')) AS comprobante,
+            p.observacion, p.pagadoEn,
+            GROUP_CONCAT(DISTINCT pg.metodo ORDER BY pg.metodo SEPARATOR ', ') AS metodos
+       FROM pedidos p
+       JOIN usuarios u ON u.id_usuarios = p.usuarioId
+       LEFT JOIN pedido_mesas pm ON pm.pedidoId = p.id_pedidos
+       LEFT JOIN mesas m ON m.id_mesas = pm.mesaId
+       LEFT JOIN comprobantes c ON c.pedidoId = p.id_pedidos
+       LEFT JOIN pagos pg ON pg.pedidoId = p.id_pedidos
+      WHERE p.estado = 'PAGADO' AND p.pagadoEn >= ? AND p.pagadoEn <= ?
+      GROUP BY p.id_pedidos
+      ORDER BY p.pagadoEn DESC`,
+    [inicio, fin]
+  );
+
+  return filas.map((f) => ({
+    id_pedidos: f.id_pedidos,
+    tipo: f.tipo,
+    estado: f.estado,
+    total: aNumero(f.total),
+    mozoNombre: f.mozoNombre,
+    mesas: f.mesas ?? null,
+    comprobante: f.comprobante ?? null,
+    observacion: f.observacion ?? null,
+    pagadoEn: f.pagadoEn,
+    metodos: f.metodos ?? null,
+  }));
+};
+
 /** RF-033: historial de turnos (filtros por cajero y fechas). */
 export const listarTurnos = async (filtros: { usuarioId?: number; inicio: string; fin: string }) => {
   const params: unknown[] = [filtros.inicio, filtros.fin];

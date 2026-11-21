@@ -12,6 +12,7 @@ import cajaRoutes from './routes/caja.routes';
 import reportesRoutes from './routes/reportes.routes';
 import adminRoutes from './routes/admin.routes';
 import parrillaRoutes from './routes/parrilla.routes';
+import inventarioRoutes from './routes/inventario.routes';
 
 const app = express();
 app.set('trust proxy', false);
@@ -41,6 +42,7 @@ app.use('/api/caja', cajaRoutes);
 app.use('/api/reportes', reportesRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/parrilla', parrillaRoutes);
+app.use('/api/inventario', inventarioRoutes);
 app.use('/api', noEncontrado);
 
 // En producción el mismo servidor entrega la app web (frontend/dist) → un solo puerto, sin internet
