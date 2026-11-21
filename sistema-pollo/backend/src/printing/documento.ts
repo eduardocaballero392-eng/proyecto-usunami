@@ -1,4 +1,5 @@
 import net from 'net';
+import fs from 'fs';
 
 /**
  * Documento de impresión independiente de la impresora.
@@ -119,6 +120,33 @@ export const enviarAImpresora = (ip: string, puerto: number, datos: Buffer, time
       socket.write(datos, (err) => {
         if (err) return fin(err);
         socket.end(() => fin());
+      });
+    });
+  });
+
+/**
+ * Envía bytes ESC/POS a una impresora Bluetooth emparejada en Windows como puerto COM.
+ * Usa O_RDWR que es el flag correcto para abrir dispositivos serie en Windows.
+ */
+export const enviarPorCom = (comPort: string, _baudRate: number, datos: Buffer, timeoutMs: number): Promise<void> =>
+  new Promise((resolve, reject) => {
+    const ruta = `\\\\.\\${comPort.toUpperCase().replace(/^\\\\\.\\\\/,'')}`;
+
+    const timer = setTimeout(
+      () => reject(new Error(`Timeout enviando a ${comPort} (${timeoutMs}ms)`)),
+      timeoutMs
+    );
+
+    fs.open(ruta, fs.constants.O_RDWR, (errOpen, fd) => {
+      if (errOpen) {
+        clearTimeout(timer);
+        return reject(new Error(`No se pudo abrir ${comPort}: ${errOpen.message}`));
+      }
+      fs.write(fd, datos, 0, datos.length, null, (errWrite) => {
+        fs.close(fd, () => { /* ignorar */ });
+        clearTimeout(timer);
+        if (errWrite) return reject(new Error(`Error enviando a ${comPort}: ${errWrite.message}`));
+        resolve();
       });
     });
   });

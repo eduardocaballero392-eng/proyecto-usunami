@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { consultar, consultarUno, ejecutar, Conexion } from '../config/database';
 import { env } from '../config/env';
-import { aEscPos, aTexto, Documento, enviarAImpresora } from '../printing/documento';
+import { aEscPos, aTexto, Documento, enviarAImpresora, enviarPorCom } from '../printing/documento';
 import * as plantillas from '../printing/plantillas';
 import { CabeceraPedido, ItemImpresion } from '../printing/plantillas';
 import { NotFoundError, ValidationError } from '../utils/errors';
@@ -142,6 +142,14 @@ export const procesar = async (id: number): Promise<boolean> => {
       const doc = JSON.parse(imp.contenido) as Documento;
       if (env.impresion.modo === 'mock') {
         registrarMock(aTexto(doc, env.impresion.anchoCaracteres), `${impresora.nombre} (${imp.areaNombre})`);
+      } else if (env.impresion.modo === 'bluetooth') {
+        // Bluetooth emparejado como puerto COM en Windows — ignora la IP de la BD, usa PRINTER_COM_PORT
+        await enviarPorCom(
+          env.impresion.comPort,
+          env.impresion.baudRate,
+          aEscPos(doc, env.impresion.anchoCaracteres),
+          env.impresion.timeoutMs
+        );
       } else {
         await enviarAImpresora(impresora.ip, impresora.puerto, aEscPos(doc, env.impresion.anchoCaracteres), env.impresion.timeoutMs);
       }
