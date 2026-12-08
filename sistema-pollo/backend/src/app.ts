@@ -16,7 +16,9 @@ import inventarioRoutes from './routes/inventario.routes';
 import impresionRoutes from './routes/impresion.routes';
 
 const app = express();
-app.set('trust proxy', false);
+// Detrás de Nginx (en el mismo servidor) tomamos la IP real de X-Forwarded-For.
+// Solo se confía en el proxy local, así nadie puede falsificar su IP desde fuera.
+app.set('trust proxy', 'loopback');
 app.disable('x-powered-by');
 
 // Red local sin HTTPS: desactivamos las cabeceras que obligan a HTTPS
