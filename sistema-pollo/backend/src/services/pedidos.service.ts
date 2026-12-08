@@ -346,7 +346,7 @@ export const listarPedidosDia = async (areaNombre?: string) => {
     ? [inicio, fin, areaNombre]
     : [inicio, fin];
 
-  const pedidos = await consultar(
+  const pedidos = await consultar<{ id_pedidos: number; total: string; mesas: string | null; [k: string]: unknown }>(
     `${SELECT_PEDIDO}
       WHERE p.estado IN ('ABIERTO','PAGADO')
         AND p.creadoEn >= ? AND p.creadoEn <= ?
@@ -362,7 +362,7 @@ export const listarPedidosDia = async (areaNombre?: string) => {
   const ph  = ids.map(() => '?').join(',');
 
   const [items] = await Promise.all([
-    consultar(
+    consultar<{ pedidoId: number; precioUnitario: string; recargoUnitario: string; anulado: number; [k: string]: unknown }>(
       `SELECT d.id_detalle_pedidos, d.pedidoId, pr.nombre AS productoNombre,
               a.nombre AS areaNombre, d.cantidad, d.precioUnitario, d.recargoUnitario,
               d.ronda, d.nota, d.anulado, d.motivoAnulacion,

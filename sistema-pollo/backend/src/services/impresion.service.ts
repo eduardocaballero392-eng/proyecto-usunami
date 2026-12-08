@@ -7,6 +7,7 @@ import * as plantillas from '../printing/plantillas';
 import { CabeceraPedido, ItemImpresion } from '../printing/plantillas';
 import { NotFoundError, ValidationError } from '../utils/errors';
 import logger from '../utils/logger';
+import * as estacion from './estacion.service';
 import { RowDataPacket } from 'mysql2';
 
 /**
@@ -132,6 +133,16 @@ export const procesar = async (id: number): Promise<boolean> => {
     );
     if (!imp || imp.estado === 'IMPRESA') return true;
 
+    if (env.impresion.modo === 'navegador') {
+      // La imprime la estación (Chrome en la PC del local). Aquí sólo se le avisa.
+      // Un reintento manual vuelve a PENDIENTE aunque ya se hayan agotado los intentos automáticos.
+      if (imp.estado === 'ERROR') {
+        await ejecutar("UPDATE impresiones SET estado = 'PENDIENTE', error = NULL WHERE id_impresiones = ?", [id]);
+      }
+      estacion.avisar();
+      return false;
+    }
+
     const impresora = await consultarUno<{ id_impresoras: number; nombre: string; ip: string; puerto: number }>(
       'SELECT id_impresoras, nombre, ip, puerto FROM impresoras WHERE areaId = ? AND activa = 1 ORDER BY id_impresoras LIMIT 1',
       [imp.areaId]
@@ -187,6 +198,11 @@ export const procesarEnSegundoPlano = (ids: number[]) => {
 let temporizador: NodeJS.Timeout | null = null;
 
 export const iniciarWorker = () => {
+  if (env.impresion.modo === 'navegador') {
+    // Los reintentos los hace la estación: pide los ERROR pendientes cada pocos segundos
+    logger.info('Impresión por estación (navegador): el servidor no imprime directamente');
+    return;
+  }
   const ciclo = async () => {
     try {
       const pendientes = await consultar<{ id_impresiones: number }>(
@@ -243,5 +259,7 @@ export const vistaPrevia = async (id: number) => {
 /** Botón "Reintentar impresión" (ignora el límite de intentos automáticos). */
 export const reintentar = async (id: number) => {
   const ok = await procesar(id);
-  return { impresa: ok };
+  // En modo navegador no se sabe al instante: se envió a la estación, que la imprimirá en segundos
+  const enviada = env.impresion.modo === 'navegador';
+  return { impresa: ok, enviada, estaciones: enviada ? estacion.estacionesConectadas() : undefined };
 };

@@ -4,7 +4,7 @@ import api from '../../api/cliente';
 import { Pedido, Rol } from '../../api/tipos';
 import { useAuth } from '../../context/AuthContext';
 import { Aviso, Spinner, useDatos } from '../../components/ui';
-import { S, fechaHora, horaDe, minutosDesde, tituloPedido } from '../../utils/formato';
+import { S, fechaHora, minutosDesde, tituloPedido } from '../../utils/formato';
 
 const AREA_POR_ROL: Partial<Record<Rol, string>> = {
   PARRILLA: 'PARRILLA',
