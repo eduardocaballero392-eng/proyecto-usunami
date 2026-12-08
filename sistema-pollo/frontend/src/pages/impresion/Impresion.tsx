@@ -62,7 +62,7 @@ const ticketPrueba = (titulo: string) => {
   return new Uint8Array([
     0x1b, 0x40, 0x1b, 0x61, 1, 0x1d, 0x21, 0x11, ...txt(titulo), 0x1d, 0x21, 0,
     ...txt('Estacion de impresion'), ...txt(new Date().toLocaleString('es-PE')),
-    0x1b, 0x64, 4, 0x1d, 0x56, 0x42, 0,
+    0x1b, 0x64, 3, // sin corte: impresoras portátiles de 58 mm
   ]);
 };
 

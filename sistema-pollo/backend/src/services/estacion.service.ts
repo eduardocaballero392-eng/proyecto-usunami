@@ -87,7 +87,8 @@ export const pendientes = async () => {
     .map((f) => {
       entregadas.set(f.id_impresiones, ahora);
       const { contenido, ...resto } = f;
-      return { ...resto, datos: aEscPos(JSON.parse(contenido) as Documento, env.impresion.anchoCaracteres).toString('base64') };
+      // Sin corte de papel: las impresoras Bluetooth portátiles de 58 mm no tienen cortador
+      return { ...resto, datos: aEscPos(JSON.parse(contenido) as Documento, env.impresion.anchoCaracteres, false).toString('base64') };
     });
 };
 
