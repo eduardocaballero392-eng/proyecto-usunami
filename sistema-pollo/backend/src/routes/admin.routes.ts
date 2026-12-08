@@ -1,3 +1,4 @@
+import { isIP } from 'net';
 import { Router } from 'express';
 import { body, param, query } from 'express-validator';
 import { autenticar, permitir } from '../middlewares/auth';
@@ -90,7 +91,7 @@ router.patch('/areas/:id', soloAdmin, id, nombre(true), activo(), validar,
 // --- Impresoras ---
 const reglasImpresora = (opcional: boolean) => [
   nombre(opcional),
-  (opcional ? body('ip').optional() : body('ip')).isIP().withMessage('IP inválida'),
+  (opcional ? body('ip').optional() : body('ip')).custom((v) => isIP(String(v)) !== 0 || /^COM\d+$/i.test(String(v))).withMessage('Ingresa una IP o un puerto COM (ej. COM7)'),
   body('puerto').optional().isInt({ min: 1, max: 65535 }).toInt(),
   (opcional ? body('areaId').optional() : body('areaId')).isInt({ min: 1 }).toInt(),
   activo('activa'),

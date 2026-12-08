@@ -1,5 +1,5 @@
 import net from 'net';
-import fs from 'fs';
+import { execFile } from 'child_process';
 
 /**
  * Documento de impresión independiente de la impresora.
@@ -76,8 +76,8 @@ const CMD = {
   cortar: [GS, 0x56, 0x42, 0x00],
 };
 
-/** Convierte el documento a bytes ESC/POS. */
-export const aEscPos = (doc: Documento, ancho: number): Buffer => {
+/** Convierte el documento a bytes ESC/POS. conCorte = false para impresoras sin cortador (portátiles 58 mm). */
+export const aEscPos = (doc: Documento, ancho: number, conCorte = true): Buffer => {
   const partes: number[] = [...CMD.iniciar];
   const texto = (s: string) => partes.push(...Buffer.from(aAscii(s) + '\n', 'ascii'));
 
@@ -98,7 +98,8 @@ export const aEscPos = (doc: Documento, ancho: number): Buffer => {
       partes.push(...CMD.tamano(false), ...CMD.negrita(false));
     }
   }
-  partes.push(...CMD.avanzar(4), ...CMD.cortar);
+  partes.push(...CMD.avanzar(3));
+  if (conCorte) partes.push(...CMD.cortar);
   return Buffer.from(partes);
 };
 
@@ -126,27 +127,39 @@ export const enviarAImpresora = (ip: string, puerto: number, datos: Buffer, time
 
 /**
  * Envía bytes ESC/POS a una impresora Bluetooth emparejada en Windows como puerto COM.
- * Usa O_RDWR que es el flag correcto para abrir dispositivos serie en Windows.
+ * Usa System.IO.Ports.SerialPort vía PowerShell: fs.open de Node falla con "UNKNOWN" en estos puertos.
  */
-export const enviarPorCom = (comPort: string, _baudRate: number, datos: Buffer, timeoutMs: number): Promise<void> =>
+const SCRIPT_COM = [
+  "$ErrorActionPreference = 'Stop'",
+  '$datos = [Convert]::FromBase64String($env:TICKET_B64)',
+  '$puerto = New-Object System.IO.Ports.SerialPort $env:TICKET_COM, ([int]$env:TICKET_BAUD)',
+  '$puerto.WriteTimeout = 5000',
+  'try {',
+  '  $puerto.Open()',
+  '  $puerto.Write($datos, 0, $datos.Length)',
+  '  Start-Sleep -Milliseconds 1000', // deja salir los datos antes de cerrar el enlace
+  '} catch {',
+  '  [Console]::Error.Write($_.Exception.Message)',
+  '  exit 1',
+  '} finally {',
+  '  $puerto.Dispose()',
+  '}',
+].join('\n');
+
+export const enviarPorCom = (comPort: string, baudRate: number, datos: Buffer, timeoutMs: number): Promise<void> =>
   new Promise((resolve, reject) => {
-    const ruta = `\\\\.\\${comPort.toUpperCase().replace(/^\\\\\.\\\\/,'')}`;
-
-    const timer = setTimeout(
-      () => reject(new Error(`Timeout enviando a ${comPort} (${timeoutMs}ms)`)),
-      timeoutMs
-    );
-
-    fs.open(ruta, fs.constants.O_RDWR, (errOpen, fd) => {
-      if (errOpen) {
-        clearTimeout(timer);
-        return reject(new Error(`No se pudo abrir ${comPort}: ${errOpen.message}`));
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', SCRIPT_COM],
+      {
+        timeout: timeoutMs,
+        windowsHide: true,
+        env: { ...process.env, TICKET_COM: comPort, TICKET_BAUD: String(baudRate), TICKET_B64: datos.toString('base64') },
+      },
+      (error, _stdout, stderr) => {
+        if (!error) return resolve();
+        const detalle = error.killed ? `sin respuesta en ${timeoutMs}ms` : stderr.trim() || error.message;
+        reject(new Error(`No se pudo imprimir en ${comPort}: ${detalle}`));
       }
-      fs.write(fd, datos, 0, datos.length, null, (errWrite) => {
-        fs.close(fd, () => { /* ignorar */ });
-        clearTimeout(timer);
-        if (errWrite) return reject(new Error(`Error enviando a ${comPort}: ${errWrite.message}`));
-        resolve();
-      });
-    });
+    );
   });

@@ -179,7 +179,7 @@ const FormImpresora = ({ impresora, areas, onCerrar, onGuardado }: { impresora: 
         {error && <Aviso>{error}</Aviso>}
         <Campo etiqueta="Nombre" value={f.nombre} onChange={(e) => setF({ ...f, nombre: e.target.value })} required />
         <div className="grid grid-cols-[1fr_100px] gap-2">
-          <Campo etiqueta="IP" inputMode="decimal" value={f.ip} onChange={(e) => setF({ ...f, ip: e.target.value })} required />
+          <Campo etiqueta="IP o puerto COM" value={f.ip} onChange={(e) => setF({ ...f, ip: e.target.value })} required />
           <Campo etiqueta="Puerto" type="number" value={f.puerto} onChange={(e) => setF({ ...f, puerto: e.target.value })} required />
         </div>
         <Selector etiqueta="Área" value={f.areaId} onChange={(e) => setF({ ...f, areaId: e.target.value })}>

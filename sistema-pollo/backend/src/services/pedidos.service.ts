@@ -214,7 +214,7 @@ export const anularItem = async (pedidoId: number, itemId: number, motivo: strin
 
     const cab = await impresion.cabeceraPedido(conn, pedidoId);
     const doc = plantillas.anulacion(cab, { cantidad: item.cantidad, productoNombre: item.productoNombre }, motivo, usuario.nombre);
-    const idImp = await impresion.encolar(conn, { pedidoId, areaId: item.areaId, tipo: 'ANULACION', doc });
+    const idImp = await impresion.encolar(conn, { pedidoId, areaId: (await impresion.areaDestino(conn, item.areaId)).id, tipo: 'ANULACION', doc });
     return { total, idImp };
   });
 

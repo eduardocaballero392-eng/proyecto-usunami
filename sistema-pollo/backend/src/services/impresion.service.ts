@@ -61,7 +61,8 @@ export const cabeceraPedido = async (conn: Conexion, pedidoId: number): Promise<
 };
 
 /**
- * Encola una comanda por cada área con ítems en la(s) ronda(s) indicadas.
+ * Encola una comanda por cada área con impresora que tenga ítems en la(s) ronda(s) indicadas.
+ * Los ítems de áreas sin impresora activa salen en CAJA.
  * rondas = null → todas (reimpresión completa, RF-013).
  */
 export const encolarComandas = async (conn: Conexion, pedidoId: number, rondas: number[] | null): Promise<number[]> => {
@@ -82,8 +83,9 @@ export const encolarComandas = async (conn: Conexion, pedidoId: number, rondas: 
 
   const porArea = new Map<number, { nombre: string; items: ItemImpresion[] }>();
   for (const i of items) {
-    if (!porArea.has(i.areaId)) porArea.set(i.areaId, { nombre: i.areaNombre, items: [] });
-    porArea.get(i.areaId)!.items.push({
+    const destino = await areaDestino(conn, i.areaId);
+    if (!porArea.has(destino.id)) porArea.set(destino.id, { nombre: destino.nombre, items: [] });
+    porArea.get(destino.id)!.items.push({
       cantidad: i.cantidad,
       productoNombre: i.productoNombre,
       nota: i.nota,
@@ -98,6 +100,16 @@ export const encolarComandas = async (conn: Conexion, pedidoId: number, rondas: 
     ids.push(await encolar(conn, { pedidoId, areaId, tipo: 'COMANDA', ronda: rondaTitulo, doc }));
   }
   return ids;
+};
+
+/** Área donde se imprime: la propia si tiene impresora activa; si no, CAJA. */
+export const areaDestino = async (conn: Conexion, areaId: number): Promise<{ id: number; nombre: string }> => {
+  const [f] = await conn.query<RowDataPacket[]>(
+    `SELECT a.id_areas, a.nombre FROM areas a JOIN impresoras i ON i.areaId = a.id_areas AND i.activa = 1
+      WHERE a.id_areas = ? LIMIT 1`,
+    [areaId]
+  );
+  return f[0] ? { id: f[0].id_areas, nombre: f[0].nombre } : { id: await areaCaja(conn), nombre: 'CAJA' };
 };
 
 /** Área configurada como CAJA (boletas y cierres). */
@@ -154,11 +166,12 @@ export const procesar = async (id: number): Promise<boolean> => {
       if (env.impresion.modo === 'mock') {
         registrarMock(aTexto(doc, env.impresion.anchoCaracteres), `${impresora.nombre} (${imp.areaNombre})`);
       } else if (env.impresion.modo === 'bluetooth') {
-        // Bluetooth emparejado como puerto COM en Windows — ignora la IP de la BD, usa PRINTER_COM_PORT
+        // Bluetooth emparejado como puerto COM en Windows. El campo "ip" de la impresora guarda su puerto (COM7);
+        // si no es un puerto COM, se usa PRINTER_COM_PORT.
         await enviarPorCom(
-          env.impresion.comPort,
+          /^COM\d+$/i.test(impresora.ip) ? impresora.ip : env.impresion.comPort,
           env.impresion.baudRate,
-          aEscPos(doc, env.impresion.anchoCaracteres),
+          aEscPos(doc, env.impresion.anchoCaracteres, false),
           env.impresion.timeoutMs
         );
       } else {
