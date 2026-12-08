@@ -212,13 +212,16 @@ export const anularItem = async (pedidoId: number, itemId: number, motivo: strin
     );
     const total = await recalcularTotal(conn, pedidoId);
 
+    // Aviso de anulación sólo si el área imprime (los platos a la carta no imprimen nada)
+    const destino = await impresion.areaDestino(conn, item.areaId);
+    if (!destino) return { total, idImp: null };
     const cab = await impresion.cabeceraPedido(conn, pedidoId);
     const doc = plantillas.anulacion(cab, { cantidad: item.cantidad, productoNombre: item.productoNombre }, motivo, usuario.nombre);
-    const idImp = await impresion.encolar(conn, { pedidoId, areaId: (await impresion.areaDestino(conn, item.areaId)).id, tipo: 'ANULACION', doc });
+    const idImp = await impresion.encolar(conn, { pedidoId, areaId: destino.id, tipo: 'ANULACION', doc });
     return { total, idImp };
   });
 
-  impresion.procesarEnSegundoPlano([res.idImp]);
+  if (res.idImp) impresion.procesarEnSegundoPlano([res.idImp]);
   return { total: res.total, mensaje: 'Ítem anulado' };
 };
 
