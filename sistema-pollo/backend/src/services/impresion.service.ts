@@ -7,6 +7,7 @@ import * as plantillas from '../printing/plantillas';
 import { CabeceraPedido, ItemImpresion } from '../printing/plantillas';
 import { NotFoundError, ValidationError } from '../utils/errors';
 import logger from '../utils/logger';
+import * as estacion from './estacion.service';
 import { RowDataPacket } from 'mysql2';
 
 /**
@@ -61,7 +62,7 @@ export const cabeceraPedido = async (conn: Conexion, pedidoId: number): Promise<
 
 /**
  * Encola una comanda por cada área con impresora que tenga ítems en la(s) ronda(s) indicadas.
- * Los ítems de áreas sin impresora activa salen en CAJA.
+ * Los ítems de áreas sin impresora activa no se imprimen.
  * rondas = null → todas (reimpresión completa, RF-013).
  */
 export const encolarComandas = async (conn: Conexion, pedidoId: number, rondas: number[] | null): Promise<number[]> => {
@@ -83,6 +84,7 @@ export const encolarComandas = async (conn: Conexion, pedidoId: number, rondas: 
   const porArea = new Map<number, { nombre: string; items: ItemImpresion[] }>();
   for (const i of items) {
     const destino = await areaDestino(conn, i.areaId);
+    if (!destino) continue; // área sin impresora (p. ej. CARTA): el pedido se ve en el celular, no se imprime
     if (!porArea.has(destino.id)) porArea.set(destino.id, { nombre: destino.nombre, items: [] });
     porArea.get(destino.id)!.items.push({
       cantidad: i.cantidad,
@@ -101,14 +103,18 @@ export const encolarComandas = async (conn: Conexion, pedidoId: number, rondas: 
   return ids;
 };
 
-/** Área donde se imprime: la propia si tiene impresora activa; si no, CAJA. */
-export const areaDestino = async (conn: Conexion, areaId: number): Promise<{ id: number; nombre: string }> => {
+/**
+ * Área donde se imprime: la propia si tiene impresora activa.
+ * null = el área no tiene impresora activa → sus productos NO se imprimen en ningún lado
+ * (p. ej. CARTA: esos pedidos sólo se ven en el celular del mozo).
+ */
+export const areaDestino = async (conn: Conexion, areaId: number): Promise<{ id: number; nombre: string } | null> => {
   const [f] = await conn.query<RowDataPacket[]>(
     `SELECT a.id_areas, a.nombre FROM areas a JOIN impresoras i ON i.areaId = a.id_areas AND i.activa = 1
       WHERE a.id_areas = ? LIMIT 1`,
     [areaId]
   );
-  return f[0] ? { id: f[0].id_areas, nombre: f[0].nombre } : { id: await areaCaja(conn), nombre: 'CAJA' };
+  return f[0] ? { id: f[0].id_areas, nombre: f[0].nombre } : null;
 };
 
 /** Área configurada como CAJA (boletas y cierres). */
@@ -143,6 +149,16 @@ export const procesar = async (id: number): Promise<boolean> => {
       [id]
     );
     if (!imp || imp.estado === 'IMPRESA') return true;
+
+    if (env.impresion.modo === 'navegador') {
+      // La imprime la estación (Chrome en la PC del local). Aquí sólo se le avisa.
+      // Un reintento manual vuelve a PENDIENTE aunque ya se hayan agotado los intentos automáticos.
+      if (imp.estado === 'ERROR') {
+        await ejecutar("UPDATE impresiones SET estado = 'PENDIENTE', error = NULL WHERE id_impresiones = ?", [id]);
+      }
+      estacion.avisar();
+      return false;
+    }
 
     const impresora = await consultarUno<{ id_impresoras: number; nombre: string; ip: string; puerto: number }>(
       'SELECT id_impresoras, nombre, ip, puerto FROM impresoras WHERE areaId = ? AND activa = 1 ORDER BY id_impresoras LIMIT 1',
@@ -200,6 +216,11 @@ export const procesarEnSegundoPlano = (ids: number[]) => {
 let temporizador: NodeJS.Timeout | null = null;
 
 export const iniciarWorker = () => {
+  if (env.impresion.modo === 'navegador') {
+    // Los reintentos los hace la estación: pide los ERROR pendientes cada pocos segundos
+    logger.info('Impresión por estación (navegador): el servidor no imprime directamente');
+    return;
+  }
   const ciclo = async () => {
     try {
       const pendientes = await consultar<{ id_impresiones: number }>(
@@ -256,5 +277,7 @@ export const vistaPrevia = async (id: number) => {
 /** Botón "Reintentar impresión" (ignora el límite de intentos automáticos). */
 export const reintentar = async (id: number) => {
   const ok = await procesar(id);
-  return { impresa: ok };
+  // En modo navegador no se sabe al instante: se envió a la estación, que la imprimirá en segundos
+  const enviada = env.impresion.modo === 'navegador';
+  return { impresa: ok, enviada, estaciones: enviada ? estacion.estacionesConectadas() : undefined };
 };

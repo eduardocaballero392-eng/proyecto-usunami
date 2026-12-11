@@ -212,13 +212,16 @@ export const anularItem = async (pedidoId: number, itemId: number, motivo: strin
     );
     const total = await recalcularTotal(conn, pedidoId);
 
+    // Aviso de anulación sólo si el área imprime (los platos a la carta no imprimen nada)
+    const destino = await impresion.areaDestino(conn, item.areaId);
+    if (!destino) return { total, idImp: null };
     const cab = await impresion.cabeceraPedido(conn, pedidoId);
     const doc = plantillas.anulacion(cab, { cantidad: item.cantidad, productoNombre: item.productoNombre }, motivo, usuario.nombre);
-    const idImp = await impresion.encolar(conn, { pedidoId, areaId: (await impresion.areaDestino(conn, item.areaId)).id, tipo: 'ANULACION', doc });
+    const idImp = await impresion.encolar(conn, { pedidoId, areaId: destino.id, tipo: 'ANULACION', doc });
     return { total, idImp };
   });
 
-  impresion.procesarEnSegundoPlano([res.idImp]);
+  if (res.idImp) impresion.procesarEnSegundoPlano([res.idImp]);
   return { total: res.total, mensaje: 'Ítem anulado' };
 };
 
@@ -346,7 +349,7 @@ export const listarPedidosDia = async (areaNombre?: string) => {
     ? [inicio, fin, areaNombre]
     : [inicio, fin];
 
-  const pedidos = await consultar(
+  const pedidos = await consultar<{ id_pedidos: number; total: string; mesas: string | null; [k: string]: unknown }>(
     `${SELECT_PEDIDO}
       WHERE p.estado IN ('ABIERTO','PAGADO')
         AND p.creadoEn >= ? AND p.creadoEn <= ?
@@ -362,7 +365,7 @@ export const listarPedidosDia = async (areaNombre?: string) => {
   const ph  = ids.map(() => '?').join(',');
 
   const [items] = await Promise.all([
-    consultar(
+    consultar<{ pedidoId: number; precioUnitario: string; recargoUnitario: string; anulado: number; [k: string]: unknown }>(
       `SELECT d.id_detalle_pedidos, d.pedidoId, pr.nombre AS productoNombre,
               a.nombre AS areaNombre, d.cantidad, d.precioUnitario, d.recargoUnitario,
               d.ronda, d.nota, d.anulado, d.motivoAnulacion,

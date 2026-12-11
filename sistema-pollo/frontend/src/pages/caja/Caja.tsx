@@ -21,6 +21,7 @@ const Caja = () => {
   const pedidos = useDatos(() => api.get<Pedido[]>('/pedidos/activos').then((r) => r.data), [], 15_000);
   const pedidosDia = useDatos(() => api.get<PedidoDia[]>('/caja/pedidos-dia').then((r) => r.data), [], 60_000);
   const errores = useDatos(() => api.get<ImpresionCola[]>('/admin/impresiones', { params: { estado: 'ERROR' } }).then((r) => r.data), [], 30_000);
+  const estadoImpresion = useDatos(() => api.get<{ modo: string; estaciones: number }>('/impresion/estado').then((r) => r.data), [], 30_000);
   const [seleccionado, setSeleccionado] = useState<number | null>(null);
   const [cobrando, setCobrando] = useState<Pedido | null>(null);
   const [cerrando, setCerrando] = useState(false);
@@ -57,6 +58,7 @@ const Caja = () => {
             {usuario?.rol === 'ADMIN' && (
               <Link to="/admin" className="flex h-11 items-center gap-1 rounded-xl px-3 text-sm text-tinta-2 hover:bg-fondo"><LayoutDashboard className="h-4 w-4" /> Admin</Link>
             )}
+            <Link to="/impresion" className="flex h-11 items-center gap-1 rounded-xl px-3 text-sm text-tinta-2 hover:bg-fondo"><Printer className="h-4 w-4" /> Impresión</Link>
             <button onClick={refrescar} className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-fondo" aria-label="Actualizar"><RefreshCw className="h-5 w-5" /></button>
             <button onClick={salir} className="flex h-11 w-11 items-center justify-center rounded-xl hover:bg-fondo" aria-label="Cerrar sesión"><LogOut className="h-5 w-5" /></button>
           </div>
@@ -65,6 +67,13 @@ const Caja = () => {
 
       <main className="mx-auto max-w-7xl space-y-4 px-4 py-5">
         {aviso && <Aviso tipo={aviso.tipo} onCerrar={() => setAviso(null)}>{aviso.texto}</Aviso>}
+
+        {estadoImpresion.datos?.modo === 'navegador' && estadoImpresion.datos.estaciones === 0 && (
+          <Aviso>
+            La estación de impresión está desconectada: los tickets no saldrán hasta que la vuelvas a abrir.
+            Abre <Link to="/impresion" className="font-semibold underline">la estación de impresión</Link> en Chrome en la laptop de las impresoras.
+          </Aviso>
+        )}
 
         {/* Turno */}
         {turno.cargando && !turno.datos ? (
@@ -99,7 +108,11 @@ const Caja = () => {
                   <span className="flex-1">{i.tipo.toLowerCase()} · {i.area}{i.pedidoId ? ` · pedido #${i.pedidoId}` : ''}<span className="block text-xs text-tinta-3">{i.error} ({i.intentos} intentos)</span></span>
                   <Boton variante="secundario" className="text-sm" onClick={async () => {
                     const { data } = await api.post(`/admin/impresiones/${i.id_impresiones}/reintentar`);
-                    setAviso(data.impresa ? { tipo: 'exito', texto: 'Impreso correctamente' } : { tipo: 'error', texto: 'Sigue fallando: revisa la impresora' });
+                    setAviso(
+                      data.impresa ? { tipo: 'exito', texto: 'Impreso correctamente' }
+                      : data.enviada ? (data.estaciones ? { tipo: 'exito', texto: 'Reenviado a la estación de impresión' } : { tipo: 'error', texto: 'La estación de impresión está desconectada: se imprimirá cuando vuelva' })
+                      : { tipo: 'error', texto: 'Sigue fallando: revisa la impresora' }
+                    );
                     errores.recargar(true);
                   }}>Reintentar</Boton>
                 </li>

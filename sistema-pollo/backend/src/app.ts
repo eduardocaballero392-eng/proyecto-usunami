@@ -13,9 +13,12 @@ import reportesRoutes from './routes/reportes.routes';
 import adminRoutes from './routes/admin.routes';
 import parrillaRoutes from './routes/parrilla.routes';
 import inventarioRoutes from './routes/inventario.routes';
+import impresionRoutes from './routes/impresion.routes';
 
 const app = express();
-app.set('trust proxy', false);
+// Detrás de Nginx (en el mismo servidor) tomamos la IP real de X-Forwarded-For.
+// Solo se confía en el proxy local, así nadie puede falsificar su IP desde fuera.
+app.set('trust proxy', 'loopback');
 app.disable('x-powered-by');
 
 // Red local sin HTTPS: desactivamos las cabeceras que obligan a HTTPS
@@ -43,6 +46,7 @@ app.use('/api/reportes', reportesRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/parrilla', parrillaRoutes);
 app.use('/api/inventario', inventarioRoutes);
+app.use('/api/impresion', impresionRoutes);
 app.use('/api', noEncontrado);
 
 // En producción el mismo servidor entrega la app web (frontend/dist) → un solo puerto, sin internet

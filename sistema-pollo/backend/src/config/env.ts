@@ -31,7 +31,15 @@ export const env = {
   },
 
   impresion: {
-    modo: (['network', 'bluetooth'].includes(process.env.PRINTER_MODE || '') ? process.env.PRINTER_MODE : 'mock') as 'network' | 'bluetooth' | 'mock',
+    // navegador = imprime la "estación de impresión" (Chrome en una PC del local, vía Web Serial).
+    //             Úsalo cuando el servidor está en la nube y las impresoras en el local.
+    modo: (['network', 'bluetooth', 'navegador'].includes(process.env.PRINTER_MODE || '') ? process.env.PRINTER_MODE : 'mock') as
+      | 'network'
+      | 'bluetooth'
+      | 'navegador'
+      | 'mock',
+    /** Duración del token de la estación de impresión (queda abierta todo el día, todos los días). */
+    expiraEstacion: process.env.PRINTER_STATION_TOKEN_EXPIRES_IN || '180d',
     comPort: process.env.PRINTER_COM_PORT || 'COM7',
     baudRate: parseInt(process.env.PRINTER_BAUD_RATE || '9600', 10),
     timeoutMs: parseInt(process.env.PRINTER_TIMEOUT_MS || '12000', 10),

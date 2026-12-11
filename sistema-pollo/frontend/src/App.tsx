@@ -19,6 +19,7 @@ import Personal from './pages/admin/Personal';
 import Carta from './pages/admin/Carta';
 import Configuracion from './pages/admin/Configuracion';
 import Inventario from './pages/admin/Inventario';
+import Impresion from './pages/impresion/Impresion';
 
 /** Protege una ruta por rol. ADMIN puede entrar a todo. */
 const Protegida = ({ roles, children, login = '/login' }: { roles: Rol[]; children: ReactNode; login?: string }) => {
@@ -58,6 +59,8 @@ const App = () => (
             <Route path="/mozo/pedidos" element={<MisPedidos />} />
           </Route>
 
+          {/* Estación de impresión: se protege sola (token propio de la estación) */}
+          <Route path="/impresion" element={<Impresion />} />
           <Route path="/caja" element={<Protegida roles={['CAJERO']}><Caja /></Protegida>} />
           <Route path="/cocina" element={<Protegida roles={['COCINERO', 'PARRILLA', 'BROASTER']}><Cocina /></Protegida>} />
 
