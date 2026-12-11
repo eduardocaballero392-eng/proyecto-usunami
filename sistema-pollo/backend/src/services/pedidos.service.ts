@@ -11,6 +11,7 @@ export interface ItemSolicitud {
   cantidad: number;
   nota?: string;
   opciones?: number[];
+  paraLlevar?: boolean;
 }
 
 export interface CrearPedidoDatos {
@@ -83,7 +84,8 @@ const insertarItems = async (conn: Conexion, pedidoId: number, tipo: TipoPedido,
     });
 
     const precioCent = aCentimos(prod.precio) + opciones.reduce((s, o) => s + aCentimos(o.precioExtra), 0);
-    const recargoCent = tipo === 'LLEVAR' ? aCentimos(prod.recargoLlevar) : 0;
+    const aplicarRecargo = item.paraLlevar ?? (tipo === 'LLEVAR');
+    const recargoCent = aplicarRecargo ? aCentimos(prod.recargoLlevar) : 0;
     subtotal += item.cantidad * (precioCent + recargoCent);
 
     const [res] = await conn.query<ResultSetHeader>(
