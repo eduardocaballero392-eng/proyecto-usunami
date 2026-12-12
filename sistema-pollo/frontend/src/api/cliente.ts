@@ -43,7 +43,11 @@ export const registrarAlExpirar = (fn: () => void) => {
 api.interceptors.response.use(
   (r) => r,
   (error: AxiosError) => {
-    if (error.response?.status === 401 && tokenGuardado.leer() && !error.config?.url?.startsWith('/auth/')) {
+    const url = error.config?.url ?? '';
+    // No tocar la sesión normal si el 401 viene de las rutas de la estación de impresión:
+    // esas rutas usan su propio token separado y manejan el error ellas mismas.
+    const esRutaEstacion = url.startsWith('/impresion/') || url === '/impresion/pendientes' || url === '/impresion/areas';
+    if (error.response?.status === 401 && tokenGuardado.leer() && !url.startsWith('/auth/') && !esRutaEstacion) {
       tokenGuardado.borrar();
       alExpirar?.();
     }

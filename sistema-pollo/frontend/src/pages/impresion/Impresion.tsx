@@ -2,7 +2,7 @@ import { ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import axios, { AxiosError } from 'axios';
 import { AlertTriangle, Bluetooth, CheckCircle2, Plus, Power, Printer, Wifi, WifiOff } from 'lucide-react';
-import api, { mensajeError } from '../../api/cliente';
+import { mensajeError } from '../../api/cliente';
 import { useAuth } from '../../context/AuthContext';
 import { Aviso, Boton, Campo, Selector, Spinner, Tarjeta } from '../../components/ui';
 
@@ -215,8 +215,14 @@ const Impresion = () => {
     serial.addEventListener('disconnect', cargarPuertos);
 
     cliente().get<{ modo: string; areas: Area[] }>('/impresion/areas').then((r) => { setModo(r.data.modo); setAreas(r.data.areas); }).catch((e) => {
-      if ((e as AxiosError).response?.status === 401) desactivar('La estación perdió su autorización. Actívala de nuevo.');
-      else setAviso({ tipo: 'error', texto: mensajeError(e) });
+      const status = (e as AxiosError).response?.status;
+      if (status === 401) {
+        // El token recién generado ya fue rechazado: casi siempre es porque el servidor
+        // no tiene PRINTER_MODE=navegador o el JWT_SECRET en Azure difiere del local.
+        desactivar('El servidor rechazó la autorización. Verifica que PRINTER_MODE=navegador esté configurado en el servidor.');
+      } else {
+        setAviso({ tipo: 'error', texto: mensajeError(e) });
+      }
     });
 
     const fuente = new EventSource(`/api/impresion/eventos?token=${encodeURIComponent(token)}`);
@@ -261,13 +267,25 @@ const Impresion = () => {
   const activar = async () => {
     setActivando(true);
     try {
-      const { data } = await api.post<{ token: string; modo: string }>('/impresion/estacion/activar');
+      // Usar axios directo (sin el interceptor global) para que un 401
+      // en otra ruta no borre el token de sesión antes de que lleguemos aquí.
+      const tokenSesion = localStorage.getItem('parrillita.token');
+      const { data } = await axios.post<{ token: string; modo: string }>(
+        '/api/impresion/estacion/activar',
+        {},
+        { headers: tokenSesion ? { Authorization: `Bearer ${tokenSesion}` } : {} }
+      );
       localStorage.setItem(CLAVE_TOKEN, data.token);
       setModo(data.modo);
       setToken(data.token);
       setAviso({ tipo: 'exito', texto: 'Esta PC quedó activada como estación de impresión.' });
     } catch (e) {
-      setAviso({ tipo: 'error', texto: mensajeError(e) });
+      const status = (e as AxiosError).response?.status;
+      if (status === 401) {
+        setAviso({ tipo: 'error', texto: 'Tu sesión expiró. Inicia sesión de nuevo y vuelve a esta página.' });
+      } else {
+        setAviso({ tipo: 'error', texto: mensajeError(e) });
+      }
     } finally {
       setActivando(false);
     }
