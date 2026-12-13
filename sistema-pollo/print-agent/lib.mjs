@@ -90,11 +90,15 @@ export class Impresora {
 
   async abrir() {
     if (this.puerto?.isOpen) return;
-    this.puerto = new SerialPort({ path: this.ruta, baudRate: this.baudRate, autoOpen: false });
-    this.puerto.on('error', () => undefined); // los errores se manejan en escribir()
-    this.puerto.on('close', () => (this.puerto = null));
+    const puerto = new SerialPort({ path: this.ruta, baudRate: this.baudRate, autoOpen: false });
+    this.puerto = puerto;
+    puerto.on('error', () => undefined); // los errores se manejan en escribir()
+    // Sólo olvidar este puerto: el 'close' de un intento anterior no debe borrar la conexión nueva
+    puerto.on('close', () => {
+      if (this.puerto === puerto) this.puerto = null;
+    });
     await conTiempo(
-      new Promise((ok, mal) => this.puerto.open((e) => (e ? mal(e) : ok()))),
+      new Promise((ok, mal) => puerto.open((e) => (e ? mal(e) : ok()))),
       TIEMPO_MAX_MS,
       `No se pudo conectar con ${this.ruta}: ¿la impresora está encendida y cerca?`
     );
@@ -109,6 +113,7 @@ export class Impresora {
   async escribirUnaVez(datos) {
     await this.abrir();
     const p = this.puerto;
+    if (!p?.isOpen) throw new Error(`Se perdió la conexión con ${this.ruta}`);
     await conTiempo(
       new Promise((ok, mal) => p.write(datos, (e) => (e ? mal(e) : p.drain((e2) => (e2 ? mal(e2) : ok()))))),
       TIEMPO_MAX_MS,
