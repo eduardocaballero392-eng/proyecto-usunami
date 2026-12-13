@@ -1,0 +1,9 @@
+{
+  "servidor": "https://la-parrillita.chilecentral.cloudapp.azure.com",
+  "baudRate": 9600,
+  "impresoras": {
+    "PARRILLA": "COM9",
+    "BROASTER": "COM12",
+    "CAJA": "COM7"
+  }
+}

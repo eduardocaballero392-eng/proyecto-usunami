@@ -40,13 +40,14 @@ app.use(express.json({ limit: '200kb' }));
 app.get('/api/salud', (_req, res) => res.json({ estado: 'OK', hora: new Date().toISOString() }));
 
 app.use('/api/auth', authRoutes);
+// Antes de pedidosRoutes: ese router se monta en /api con autenticar() y rechazaría el token de la estación
+app.use('/api/impresion', impresionRoutes);
 app.use('/api', pedidosRoutes); // /api/menu, /api/mesas, /api/pedidos/*
 app.use('/api/caja', cajaRoutes);
 app.use('/api/reportes', reportesRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/parrilla', parrillaRoutes);
 app.use('/api/inventario', inventarioRoutes);
-app.use('/api/impresion', impresionRoutes);
 app.use('/api', noEncontrado);
 
 // En producción el mismo servidor entrega la app web (frontend/dist) → un solo puerto, sin internet

@@ -1,0 +1,19 @@
+{
+  "name": "parrillita-print-agent",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Agente de impresión: recibe los tickets del servidor en Azure y los imprime en las impresoras Bluetooth (puertos COM) de esta laptop",
+  "type": "module",
+  "scripts": {
+    "start": "node agente.mjs",
+    "activar": "node activar.mjs",
+    "puertos": "node puertos.mjs",
+    "prueba": "node prueba.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "serialport": "^12.0.0"
+  }
+}
