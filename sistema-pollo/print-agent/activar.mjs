@@ -10,16 +10,45 @@ import { guardarToken, leerConfig, pedir } from './lib.mjs';
 const config = leerConfig();
 const rl = createInterface({ input: stdin, output: stdout });
 
+/** Lee la contraseña tecla por tecla, mostrando * en vez de los caracteres. */
 const preguntarOculto = (texto) =>
-  new Promise((ok) => {
+  new Promise((ok, mal) => {
+    if (!stdin.isTTY) {
+      // Sin consola interactiva no se puede ocultar: se lee como una línea normal
+      rl.question(texto).then(ok, mal);
+      return;
+    }
+    rl.pause();
     stdout.write(texto);
-    const escribir = rl._writeToOutput;
-    rl._writeToOutput = () => undefined; // no mostrar la contraseña
-    rl.once('line', (l) => {
-      rl._writeToOutput = escribir;
-      stdout.write('\n');
-      ok(l);
-    });
+    stdin.setRawMode(true);
+    stdin.resume();
+    let clave = '';
+    const alTeclear = (buf) => {
+      for (const c of buf.toString('utf8')) {
+        if (c === '\r' || c === '\n') {
+          stdin.setRawMode(false);
+          stdin.off('data', alTeclear);
+          stdout.write('\n');
+          ok(clave);
+          return;
+        }
+        if (c === '\u0003') {
+          stdin.setRawMode(false);
+          stdout.write('\n');
+          process.exit(130); // Ctrl+C
+        }
+        if (c === '\u0008' || c === '\u007f') {
+          if (clave) {
+            clave = clave.slice(0, -1);
+            stdout.write('\b \b');
+          }
+        } else if (c >= ' ') {
+          clave += c;
+          stdout.write('*');
+        }
+      }
+    };
+    stdin.on('data', alTeclear);
   });
 
 try {
