@@ -40,7 +40,14 @@ npm start
 
 o doble clic en `iniciar-agente.bat` (se reinicia solo si se cierra por un error).
 
-Para que arranque con Windows: `Win + R` → `shell:startup` → crea ahí un acceso directo a `iniciar-agente.bat`.
+Para que arranque solo con Windows (ventana minimizada), ejecuta una vez:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File instalar-inicio.ps1
+```
+
+Crea el acceso directo "Print Agent La Parrillita" en `shell:startup` y lo inicia en ese momento.
+Para quitarlo, borra ese acceso directo (`Win + R` → `shell:startup`).
 
 Los registros quedan en `logs/agente-AAAA-MM-DD.log`.
 
