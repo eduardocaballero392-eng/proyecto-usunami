@@ -194,7 +194,7 @@ export const cambiarMesas = async (pedidoId: number, mesas: number[], usuario: U
   });
 };
 
-/** RF-012: anular un ítem ya enviado (CAJERO/ADMIN, con motivo) + ticket de anulación. */
+/** RF-012: anular un ítem (CAJERO/ADMIN). Motivo opcional; no imprime ticket. */
 const MOTIVO_POR_DEFECTO = 'Anulado en caja';
 
 export const anularItem = async (pedidoId: number, itemId: number, motivoRecibido: string | undefined, usuario: UsuarioSesion) => {
@@ -215,19 +215,10 @@ export const anularItem = async (pedidoId: number, itemId: number, motivoRecibid
       'UPDATE detalle_pedidos SET anulado = 1, anuladoPor = ?, anuladoEn = NOW(), motivoAnulacion = ? WHERE id_detalle_pedidos = ?',
       [usuario.id, motivo, itemId]
     );
-    const total = await recalcularTotal(conn, pedidoId);
-
-    // Aviso de anulación sólo si el área imprime (los platos a la carta no imprimen nada)
-    const destino = await impresion.areaDestino(conn, item.areaId);
-    // Las bebidas (CAJA) no salen en comandas, así que tampoco su anulación
-    if (!destino || destino.nombre === 'CAJA') return { total, idImp: null };
-    const cab = await impresion.cabeceraPedido(conn, pedidoId);
-    const doc = plantillas.anulacion(cab, { cantidad: item.cantidad, productoNombre: item.productoNombre }, motivo, usuario.nombre);
-    const idImp = await impresion.encolar(conn, { pedidoId, areaId: destino.id, tipo: 'ANULACION', doc });
-    return { total, idImp };
+    // Sin ticket de anulación: el plato sólo deja de contar en el sistema
+    return { total: await recalcularTotal(conn, pedidoId) };
   });
 
-  if (res.idImp) impresion.procesarEnSegundoPlano([res.idImp]);
   return { total: res.total, mensaje: 'Ítem anulado' };
 };
 
@@ -243,35 +234,16 @@ export const quitarRecargo = async (pedidoId: number, itemId: number, usuario: U
     return { total: await recalcularTotal(conn, pedidoId), mensaje: 'Recargo retirado' };
   });
 
-/** RF-025: anular un pedido completo (Caja o Admin). Libera sus mesas y avisa a cada área que ya imprimió. */
-export const anularPedido = async (pedidoId: number, motivo: string | undefined, usuario: UsuarioSesion) => {
-  const motivoFinal = motivo?.trim() || MOTIVO_POR_DEFECTO;
-  const ids = await enTransaccion(async (conn) => {
+/** RF-025: anular un pedido completo (Caja o Admin). Libera sus mesas; no imprime nada. */
+export const anularPedido = async (pedidoId: number, motivo: string | undefined, usuario: UsuarioSesion) =>
+  enTransaccion(async (conn) => {
     await bloquearPedidoAbierto(conn, pedidoId, usuario);
     await conn.query(
       "UPDATE pedidos SET estado = 'ANULADO', anuladoPor = ?, anuladoEn = NOW(), motivoAnulacion = ? WHERE id_pedidos = ?",
-      [usuario.id, motivoFinal, pedidoId]
+      [usuario.id, motivo?.trim() || MOTIVO_POR_DEFECTO, pedidoId]
     );
-    // Aviso de anulación en cada área que imprime (no en CAJA: las bebidas no salen en comandas)
-    const [items] = await conn.query<RowDataPacket[]>(
-      `SELECT d.areaId, d.cantidad, pr.nombre AS productoNombre FROM detalle_pedidos d
-         JOIN productos pr ON pr.id_productos = d.productoId
-        WHERE d.pedidoId = ? AND d.anulado = 0 ORDER BY d.areaId, d.id_detalle_pedidos`,
-      [pedidoId]
-    );
-    const cab = await impresion.cabeceraPedido(conn, pedidoId);
-    const encolados: number[] = [];
-    for (const item of items) {
-      const destino = await impresion.areaDestino(conn, item.areaId);
-      if (!destino || destino.nombre === 'CAJA') continue;
-      const doc = plantillas.anulacion(cab, { cantidad: item.cantidad, productoNombre: item.productoNombre }, motivoFinal, usuario.nombre);
-      encolados.push(await impresion.encolar(conn, { pedidoId, areaId: destino.id, tipo: 'ANULACION', doc }));
-    }
-    return encolados;
+    return { mensaje: 'Pedido anulado' };
   });
-  if (ids.length) impresion.procesarEnSegundoPlano(ids);
-  return { mensaje: 'Pedido anulado' };
-};
 
 /** RF-013: reimprimir la comanda completa (todos los ítems vigentes, por área). */
 export const reimprimir = async (pedidoId: number) => {
