@@ -94,10 +94,36 @@ export const encolarComandas = async (conn: Conexion, pedidoId: number, rondas: 
     });
   }
 
+  // Bebidas (productos de CAJA): salen al final del ticket del área principal del pedido, no aparte en Caja.
+  // Área principal = la que tiene más platos en todo el pedido (no sólo en esta ronda), para que una
+  // ronda que sólo pide bebidas salga en la misma impresora que su comida. Pedido sólo de bebidas → Caja.
+  const bebidasPorArea = new Map<number, ItemImpresion[]>();
+  const [caja] = await conn.query<RowDataPacket[]>("SELECT id_areas FROM areas WHERE nombre = 'CAJA' LIMIT 1");
+  const idCaja: number | undefined = caja[0]?.id_areas;
+  const grupoCaja = idCaja !== undefined ? porArea.get(idCaja) : undefined;
+  if (idCaja !== undefined && grupoCaja) {
+    const [conteo] = await conn.query<RowDataPacket[]>(
+      `SELECT areaId, SUM(cantidad) AS platos FROM detalle_pedidos
+        WHERE pedidoId = ? AND anulado = 0 AND areaId <> ? GROUP BY areaId ORDER BY platos DESC, areaId`,
+      [pedidoId, idCaja]
+    );
+    let principal: { id: number; nombre: string } | null = null;
+    for (const c of conteo) {
+      principal = await areaDestino(conn, c.areaId);
+      if (principal && principal.id !== idCaja) break;
+      principal = null;
+    }
+    if (principal) {
+      porArea.delete(idCaja);
+      bebidasPorArea.set(principal.id, grupoCaja.items);
+      if (!porArea.has(principal.id)) porArea.set(principal.id, { nombre: principal.nombre, items: [] });
+    }
+  }
+
   const rondaTitulo = rondas && rondas.length === 1 ? rondas[0] : 1;
   const ids: number[] = [];
   for (const [areaId, grupo] of porArea) {
-    const doc = plantillas.comanda(cab, grupo.items, rondaTitulo, grupo.nombre);
+    const doc = plantillas.comanda(cab, grupo.items, rondaTitulo, grupo.nombre, bebidasPorArea.get(areaId) ?? []);
     ids.push(await encolar(conn, { pedidoId, areaId, tipo: 'COMANDA', ronda: rondaTitulo, doc }));
   }
   return ids;

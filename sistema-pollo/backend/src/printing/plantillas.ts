@@ -39,7 +39,14 @@ const lineasItems = (items: ItemImpresion[]): Linea[] =>
   ]);
 
 /** RF-008 / RF-009: comanda por área (ronda ≥ 2 → "AGREGADO"). */
-export const comanda = (p: CabeceraPedido, items: ItemImpresion[], ronda: number, area: string): Documento => ({
+/** bebidas: productos de CAJA que se imprimen junto a la comida del pedido. */
+export const comanda = (
+  p: CabeceraPedido,
+  items: ItemImpresion[],
+  ronda: number,
+  area: string,
+  bebidas: ItemImpresion[] = []
+): Documento => ({
   lineas: [
     { separador: '=' },
     { texto: (ronda >= 2 ? 'AGREGADO - ' : '') + tituloPedido(p), grande: true, negrita: true, alinear: 'centro' },
@@ -50,6 +57,9 @@ export const comanda = (p: CabeceraPedido, items: ItemImpresion[], ronda: number
     ...(p.tipo === 'DELIVERY' && p.observacion ? [{ texto: `Dir: ${p.observacion}` } as Linea] : []),
     { separador: '-' },
     ...lineasItems(items),
+    ...(bebidas.length && items.length
+      ? [{ texto: '--- BEBIDAS ---', negrita: true, alinear: 'centro' } as Linea, ...lineasItems(bebidas)]
+      : lineasItems(bebidas)),
     { separador: '-' },
   ],
 });
