@@ -9,7 +9,20 @@
  *   5. Informa al servidor si salió bien o el error.
  * La cola vive en el servidor (tabla impresiones): si la laptop se apaga, nada se pierde.
  */
+import net from 'node:net';
 import { ErrorHttp, Impresora, leerConfig, leerToken, log, pedir } from './lib.mjs';
+
+// Una sola copia por laptop: si ya hay otra abierta (alguien hizo doble clic otra vez), ésta se cierra.
+// El puerto local sólo sirve de candado; el sistema lo libera solo si el agente se cierra.
+const YA_ENCENDIDO = 3;
+await new Promise((ok) => {
+  const candado = net.createServer();
+  candado.once('error', () => {
+    log('INFO', 'El Print Agent ya está encendido en otra ventana: no hace falta abrirlo otra vez');
+    process.exit(YA_ENCENDIDO);
+  });
+  candado.listen(47321, '127.0.0.1', ok);
+});
 
 const config = leerConfig();
 const token = leerToken();

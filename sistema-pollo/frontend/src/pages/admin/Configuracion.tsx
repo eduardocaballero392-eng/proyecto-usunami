@@ -34,7 +34,7 @@ const Configuracion = () => {
       const { data } = await api.post<{ impresa: boolean; enviada?: boolean; estaciones?: number }>(`/admin/impresoras/${i.id_impresoras}/probar`);
       setAviso(
         data.impresa ? { tipo: 'exito', texto: `Ticket de prueba enviado a ${i.nombre}` }
-        : data.enviada ? (data.estaciones ? { tipo: 'exito', texto: `Prueba enviada a la estación de impresión (área de ${i.nombre})` } : { tipo: 'error', texto: 'La estación de impresión está desconectada. Ábrela en /impresion en la laptop de las impresoras.' })
+        : data.enviada ? (data.estaciones ? { tipo: 'exito', texto: `Prueba enviada a la estación de impresión (área de ${i.nombre})` } : { tipo: 'error', texto: 'Las impresoras están apagadas: en la laptop, haz doble clic en "Encender impresoras" del Escritorio.' })
         : { tipo: 'error', texto: `No se pudo imprimir en ${i.nombre}. Revisa que esté encendida y su IP.` }
       );
       impresoras.recargar(true);

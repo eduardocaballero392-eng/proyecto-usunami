@@ -46,7 +46,7 @@ Para que arranque solo con Windows (ventana minimizada), ejecuta una vez:
 powershell -ExecutionPolicy Bypass -File instalar-inicio.ps1
 ```
 
-Crea el acceso directo "Print Agent La Parrillita" en `shell:startup` y lo inicia en ese momento.
+Crea el acceso directo "Print Agent La Parrillita" en `shell:startup`, el ícono **"Encender impresoras"** en el Escritorio para el personal, y lo inicia en ese momento. Abrirlo dos veces no hace daño: la segunda ventana detecta que ya está encendido y se cierra sola.
 Para quitarlo, borra ese acceso directo (`Win + R` → `shell:startup`).
 
 Los registros quedan en `logs/agente-AAAA-MM-DD.log`.

@@ -71,8 +71,9 @@ const Caja = () => {
 
         {estadoImpresion.datos?.modo === 'navegador' && estadoImpresion.datos.estaciones === 0 && (
           <Aviso>
-            La estación de impresión está desconectada: los tickets no saldrán hasta que la vuelvas a abrir.
-            Abre <Link to="/impresion" className="font-semibold underline">la estación de impresión</Link> en Chrome en la laptop de las impresoras.
+            <b>Las impresoras están apagadas:</b> los tickets no saldrán hasta encenderlas.
+            En la laptop de las impresoras, haz doble clic en el ícono <b>"Encender impresoras"</b> del Escritorio.
+            Los tickets pendientes saldrán solos.
           </Aviso>
         )}
 
@@ -111,7 +112,7 @@ const Caja = () => {
                     const { data } = await api.post(`/admin/impresiones/${i.id_impresiones}/reintentar`);
                     setAviso(
                       data.impresa ? { tipo: 'exito', texto: 'Impreso correctamente' }
-                      : data.enviada ? (data.estaciones ? { tipo: 'exito', texto: 'Reenviado a la estación de impresión' } : { tipo: 'error', texto: 'La estación de impresión está desconectada: se imprimirá cuando vuelva' })
+                      : data.enviada ? (data.estaciones ? { tipo: 'exito', texto: 'Reenviado a la estación de impresión' } : { tipo: 'error', texto: 'Las impresoras están apagadas: haz doble clic en "Encender impresoras" en la laptop; se imprimirá al encenderlas' })
                       : { tipo: 'error', texto: 'Sigue fallando: revisa la impresora' }
                     );
                     errores.recargar(true);
