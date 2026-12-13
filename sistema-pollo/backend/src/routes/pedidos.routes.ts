@@ -143,4 +143,14 @@ router.post(
   })
 );
 
+router.post(
+  '/pedidos/:id/precuenta',
+  permitir('CAJERO'),
+  idPedido,
+  validar,
+  ruta(async (req, res) => {
+    res.json(await pedidos.imprimirPrecuenta(Number(req.params.id)));
+  })
+);
+
 export default router;

@@ -216,7 +216,8 @@ export const anularItem = async (pedidoId: number, itemId: number, motivo: strin
 
     // Aviso de anulación sólo si el área imprime (los platos a la carta no imprimen nada)
     const destino = await impresion.areaDestino(conn, item.areaId);
-    if (!destino) return { total, idImp: null };
+    // Las bebidas (CAJA) no salen en comandas, así que tampoco su anulación
+    if (!destino || destino.nombre === 'CAJA') return { total, idImp: null };
     const cab = await impresion.cabeceraPedido(conn, pedidoId);
     const doc = plantillas.anulacion(cab, { cantidad: item.cantidad, productoNombre: item.productoNombre }, motivo, usuario.nombre);
     const idImp = await impresion.encolar(conn, { pedidoId, areaId: destino.id, tipo: 'ANULACION', doc });
@@ -256,6 +257,39 @@ export const reimprimir = async (pedidoId: number) => {
   if (!ids.length) throw new ValidationError('El pedido no tiene ítems para imprimir');
   impresion.procesarEnSegundoPlano(ids);
   return { mensaje: 'Reimprimiendo comandas' };
+};
+
+/** Precuenta: el pedido completo (comida, bebidas, adicionales) con precios, impreso en Caja. */
+export const imprimirPrecuenta = async (pedidoId: number) => {
+  const idImp = await enTransaccion(async (conn) => {
+    const [f] = await conn.query<RowDataPacket[]>('SELECT estado, total FROM pedidos WHERE id_pedidos = ?', [pedidoId]);
+    if (!f[0]) throw new NotFoundError('Pedido no encontrado');
+    if (f[0].estado === 'ANULADO') throw new ConflictError('El pedido está anulado');
+    const [items] = await conn.query<RowDataPacket[]>(
+      `SELECT d.cantidad, pr.nombre AS descripcion, d.precioUnitario, d.recargoUnitario,
+              (SELECT GROUP_CONCAT(o.nombre SEPARATOR ', ') FROM detalle_pedido_opciones o
+                WHERE o.detallePedidoId = d.id_detalle_pedidos) AS opciones
+         FROM detalle_pedidos d JOIN productos pr ON pr.id_productos = d.productoId
+        WHERE d.pedidoId = ? AND d.anulado = 0 ORDER BY d.id_detalle_pedidos`,
+      [pedidoId]
+    );
+    if (!items.length) throw new ValidationError('El pedido no tiene ítems');
+    const cab = await impresion.cabeceraPedido(conn, pedidoId);
+    const doc = plantillas.precuenta(
+      cab,
+      items.map((i) => ({
+        cantidad: i.cantidad,
+        descripcion: i.descripcion,
+        precioUnitario: aNumero(i.precioUnitario),
+        recargoUnitario: aNumero(i.recargoUnitario),
+        opciones: i.opciones ? String(i.opciones).split(', ') : [],
+      })),
+      aNumero(f[0].total)
+    );
+    return impresion.encolar(conn, { pedidoId, areaId: await impresion.areaCaja(conn), tipo: 'PRECUENTA', doc });
+  });
+  impresion.procesarEnSegundoPlano([idImp]);
+  return { mensaje: 'Imprimiendo precuenta' };
 };
 
 // --- Consultas -----------------------------------------------------------------

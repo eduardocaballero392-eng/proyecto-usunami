@@ -67,7 +67,7 @@ const ticketPrueba = (titulo: string) => {
 };
 
 const textoTrabajo = (t: Trabajo) =>
-  `${t.tipo === 'COMANDA' ? 'Comanda' : t.tipo === 'BOLETA' ? 'Boleta' : t.tipo === 'ANULACION' ? 'Anulación' : t.tipo === 'CIERRE_CAJA' ? 'Cierre de caja' : 'Prueba'}` +
+  `${t.tipo === 'COMANDA' ? 'Comanda' : t.tipo === 'BOLETA' ? 'Boleta' : t.tipo === 'PRECUENTA' ? 'Precuenta' : t.tipo === 'ANULACION' ? 'Anulación' : t.tipo === 'CIERRE_CAJA' ? 'Cierre de caja' : 'Prueba'}` +
   (t.pedidoId ? ` · pedido #${t.pedidoId}` : '') +
   (t.ronda && t.ronda > 1 ? ` · ronda ${t.ronda}` : '');
 

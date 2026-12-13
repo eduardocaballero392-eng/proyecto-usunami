@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Ban, ChevronDown, ChevronUp, LayoutDashboard, LogOut, Plus, Printer, RefreshCw, Trash2, Wallet } from 'lucide-react';
+import { AlertTriangle, Ban, ChevronDown, ChevronUp, LayoutDashboard, LogOut, Plus, Printer, Receipt, RefreshCw, Trash2, Wallet } from 'lucide-react';
 import api, { mensajeError } from '../../api/cliente';
 import { MetodoPago, Pedido, Turno } from '../../api/tipos';
 import { useAuth } from '../../context/AuthContext';
@@ -385,6 +385,13 @@ const DetallePedido = ({ pedido, puedeCobrar, onCerrar, onCambio, onCobrar, onAv
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <Boton variante="secundario" onClick={() => ejecutar(() => api.post(`/pedidos/${pedido.id_pedidos}/reimprimir`), 'Reimprimiendo comandas')}>
           <Printer className="h-4 w-4" /> Reimprimir
+        </Boton>
+        <Boton
+          variante="secundario"
+          onClick={() => ejecutar(() => api.post(`/pedidos/${pedido.id_pedidos}/precuenta`), 'Imprimiendo precuenta')}
+          title="Imprimir en Caja el pedido completo con bebidas y precios"
+        >
+          <Receipt className="h-4 w-4" /> Precuenta
         </Boton>
         <Boton onClick={onCobrar} disabled={!puedeCobrar || pedido.total <= 0} title={!puedeCobrar ? 'Abre tu turno primero' : undefined}>
           <Wallet className="h-4 w-4" /> Cobrar {S(pedido.total)}

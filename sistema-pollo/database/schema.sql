@@ -207,7 +207,7 @@ CREATE TABLE impresiones (
   pedidoId       INT UNSIGNED NULL,                     -- NULL para cierre de caja / prueba
   areaId         INT UNSIGNED NOT NULL,
   impresoraId    INT UNSIGNED NULL,                     -- impresora usada en el último intento
-  tipo           ENUM('COMANDA','ANULACION','BOLETA','CIERRE_CAJA','PRUEBA') NOT NULL,
+  tipo           ENUM('COMANDA','ANULACION','BOLETA','PRECUENTA','CIERRE_CAJA','PRUEBA') NOT NULL,
   ronda          SMALLINT UNSIGNED NULL,
   contenido      MEDIUMTEXT NOT NULL,                   -- documento JSON listo para imprimir
   estado         ENUM('PENDIENTE','IMPRESA','ERROR') NOT NULL DEFAULT 'PENDIENTE',

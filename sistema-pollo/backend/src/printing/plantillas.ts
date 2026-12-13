@@ -39,14 +39,7 @@ const lineasItems = (items: ItemImpresion[]): Linea[] =>
   ]);
 
 /** RF-008 / RF-009: comanda por área (ronda ≥ 2 → "AGREGADO"). */
-/** bebidas: productos de CAJA que se imprimen junto a la comida del pedido. */
-export const comanda = (
-  p: CabeceraPedido,
-  items: ItemImpresion[],
-  ronda: number,
-  area: string,
-  bebidas: ItemImpresion[] = []
-): Documento => ({
+export const comanda = (p: CabeceraPedido, items: ItemImpresion[], ronda: number, area: string): Documento => ({
   lineas: [
     { separador: '=' },
     { texto: (ronda >= 2 ? 'AGREGADO - ' : '') + tituloPedido(p), grande: true, negrita: true, alinear: 'centro' },
@@ -57,9 +50,6 @@ export const comanda = (
     ...(p.tipo === 'DELIVERY' && p.observacion ? [{ texto: `Dir: ${p.observacion}` } as Linea] : []),
     { separador: '-' },
     ...lineasItems(items),
-    ...(bebidas.length && items.length
-      ? [{ texto: '--- BEBIDAS ---', negrita: true, alinear: 'centro' } as Linea, ...lineasItems(bebidas)]
-      : lineasItems(bebidas)),
     { separador: '-' },
   ],
 });
@@ -132,6 +122,43 @@ export const boleta = (
     ]),
     { separador: '-' },
     { texto: 'Gracias por su visita', alinear: 'centro' },
+    { separador: '=' },
+  ],
+});
+
+/** Precuenta: todo el pedido con precios, antes de cobrar (no es comprobante). */
+export const precuenta = (
+  p: CabeceraPedido,
+  items: (ItemBoleta & { opciones?: string[] })[],
+  total: number
+): Documento => ({
+  lineas: [
+    { separador: '=' },
+    { texto: 'PRECUENTA', grande: true, negrita: true, alinear: 'centro' },
+    { separador: '=' },
+    { texto: tituloPedido(p), negrita: true, alinear: 'centro' },
+    { columnas: [`Pedido #${p.id_pedidos}`, `Hora: ${hora()}`] },
+    { texto: `Mozo: ${p.mozoNombre}` },
+    ...(p.tipo === 'DELIVERY' && p.observacion ? [{ texto: `Dir: ${p.observacion}` } as Linea] : []),
+    { separador: '-' },
+    { columnas: ['Cant  Descripción', 'Importe'] },
+    { separador: '-' },
+    ...items.flatMap((i) => {
+      const importe = formatear(i.cantidad * i.precioUnitario);
+      // Recorta el nombre para que el importe quepa en la misma línea (32 caracteres)
+      const desc = `${String(i.cantidad).padEnd(5)} ${i.descripcion}`.slice(0, 31 - importe.length);
+      return [
+        { columnas: [desc, importe] } as Linea,
+        ...(i.opciones ?? []).map((o) => ({ texto: `      + ${o}` }) as Linea),
+        ...(i.recargoUnitario > 0
+          ? [{ texto: `      (+ Envase ${formatear(i.cantidad * i.recargoUnitario)})` } as Linea]
+          : []),
+      ];
+    }),
+    { separador: '-' },
+    { columnas: ['TOTAL S/', formatear(total)], negrita: true },
+    { separador: '=' },
+    { texto: 'No es comprobante de pago', alinear: 'centro' },
     { separador: '=' },
   ],
 });
