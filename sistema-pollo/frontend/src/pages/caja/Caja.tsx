@@ -28,6 +28,7 @@ const Caja = () => {
   const [aviso, setAviso] = useState<{ tipo: 'error' | 'exito'; texto: string } | null>(null);
   const [mostrarHistorial, setMostrarHistorial] = useState(false);
   const [reimprimiendo, setReimprimiendo] = useState<number | null>(null);
+  const [verCobrado, setVerCobrado] = useState<number | null>(null);
 
   const refrescar = () => {
     pedidos.recargar(true);
@@ -176,6 +177,12 @@ const Caja = () => {
                         p.tipo === 'LLEVAR' ? 'Para llevar' : 'Delivery';
                       return (
                         <li key={p.id_pedidos} className="flex flex-wrap items-center gap-3 px-4 py-3">
+                          <button
+                            type="button"
+                            onClick={() => setVerCobrado(p.id_pedidos)}
+                            className="-m-2 flex min-w-0 flex-1 items-center gap-3 rounded-xl p-2 text-left hover:bg-fondo"
+                            title="Ver el pedido cobrado"
+                          >
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="font-medium">{titulo}</span>
@@ -193,6 +200,7 @@ const Caja = () => {
                             </p>
                           </div>
                           <span className="num font-semibold">{S(p.total)}</span>
+                          </button>
                           <Boton
                             variante="secundario"
                             className="text-sm"
@@ -221,6 +229,18 @@ const Caja = () => {
           onCambio={() => pedidos.recargar(true)}
           onCobrar={() => setCobrando(pedidoSel)}
           onAviso={setAviso}
+        />
+      )}
+      {verCobrado !== null && (
+        <DetalleCobrado
+          pedidoId={verCobrado}
+          onCerrar={() => setVerCobrado(null)}
+          onReimprimir={() => reimprimir(verCobrado)}
+          onAnulado={(msg) => {
+            setVerCobrado(null);
+            setAviso({ tipo: 'exito', texto: msg });
+            refrescar();
+          }}
         />
       )}
       {cobrando && (
@@ -306,6 +326,111 @@ const CerrarTurno = ({ turno, onCerrar, onCerrado }: { turno: Turno; onCerrar: (
           }}>Cerrar e imprimir</Boton>
         </div>
       </div>
+    </Modal>
+  );
+};
+
+// --- Detalle de un pedido ya cobrado (Pedidos del día) ---
+interface PedidoCobrado extends Pedido {
+  pagos: { metodo: MetodoPago; monto: number | string; montoRecibido: number | string | null; vuelto: number | string }[];
+  comprobante: { serie: string; numero: number } | null;
+}
+
+const DetalleCobrado = ({ pedidoId, onCerrar, onReimprimir, onAnulado }: {
+  pedidoId: number; onCerrar: () => void; onReimprimir: () => void; onAnulado: (msg: string) => void;
+}) => {
+  const detalle = useDatos(() => api.get<PedidoCobrado>(`/pedidos/${pedidoId}`).then((r) => r.data), [pedidoId]);
+  const [anulando, setAnulando] = useState(false);
+  const [motivo, setMotivo] = useState('');
+  const [enviando, setEnviando] = useState(false);
+  const [error, setError] = useState('');
+  const p = detalle.datos;
+
+  const anular = async () => {
+    setEnviando(true);
+    setError('');
+    try {
+      const { data } = await api.post<{ mensaje: string }>(`/caja/pedidos/${pedidoId}/anular-cobro`, { motivo: motivo.trim() });
+      onAnulado(data.mensaje);
+    } catch (e) {
+      setError(mensajeError(e));
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  return (
+    <Modal abierto titulo={p ? `${tituloPedido(p)} · #${p.id_pedidos}` : `Pedido #${pedidoId}`} onCerrar={onCerrar} ancho="max-w-lg">
+      {!p ? (
+        detalle.error ? <Aviso>{detalle.error}</Aviso> : <Spinner />
+      ) : (
+        <>
+          <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-tinta-3">
+            <span className="rounded-full bg-green-100 px-2 py-0.5 text-xs font-medium text-green-800 dark:bg-green-900/40 dark:text-green-300">Cobrado</span>
+            {p.comprobante && <span>{p.comprobante.serie}-{String(p.comprobante.numero).padStart(8, '0')}</span>}
+            <span>· Mozo: {p.mozoNombre}</span>
+          </div>
+          {error && <div className="mb-3"><Aviso>{error}</Aviso></div>}
+          <ul className="mb-3 divide-y divide-borde">
+            {p.items.filter((i) => !i.anulado).map((i) => (
+              <li key={i.id_detalle_pedidos} className="flex items-start gap-2 py-2">
+                <div className="min-w-0 flex-1">
+                  <p><b>{i.cantidad}×</b> {i.productoNombre}</p>
+                  {i.opciones && <p className="text-xs text-tinta-3">+ {i.opciones}</p>}
+                  {i.recargoUnitario > 0 && <p className="text-xs text-tinta-3">Envase: +{S(i.cantidad * i.recargoUnitario)}</p>}
+                </div>
+                <p className="num shrink-0">{S(i.cantidad * (i.precioUnitario + i.recargoUnitario))}</p>
+              </li>
+            ))}
+          </ul>
+          <div className="flex items-center justify-between border-t border-borde pt-3">
+            <p className="text-sm text-tinta-3">Total</p>
+            <p className="num text-2xl font-bold">{S(p.total)}</p>
+          </div>
+          <ul className="mt-2 space-y-1 text-sm">
+            {p.pagos.map((pg, n) => (
+              <li key={n} className="flex justify-between text-tinta-2">
+                <span>
+                  {pg.metodo}
+                  {pg.montoRecibido !== null && Number(pg.vuelto) > 0 && ` · recibió ${S(Number(pg.montoRecibido))}, vuelto ${S(Number(pg.vuelto))}`}
+                </span>
+                <span className="num">{S(Number(pg.monto))}</span>
+              </li>
+            ))}
+          </ul>
+
+          {anulando ? (
+            <div className="mt-4 space-y-2 rounded-xl bg-fondo p-3">
+              <p className="text-sm">
+                Se borrará el cobro y la boleta, y el pedido volverá a <b>Pedidos por cobrar</b> para cobrarlo bien.
+                El dinero sale del turno de caja.
+              </p>
+              <input
+                autoFocus
+                value={motivo}
+                onChange={(e) => setMotivo(e.target.value)}
+                placeholder="Motivo (ej. se cobró la mesa equivocada)"
+                className="h-10 w-full rounded-lg border border-borde bg-superficie px-2 text-sm"
+              />
+              <div className="flex justify-end gap-2">
+                <Boton variante="secundario" onClick={() => setAnulando(false)}>Cancelar</Boton>
+                <Boton variante="peligro" cargando={enviando} disabled={motivo.trim().length < 3} onClick={anular}>
+                  <Ban className="h-4 w-4" /> Confirmar anulación
+                </Boton>
+              </div>
+            </div>
+          ) : (
+            <div className="mt-4 flex flex-wrap justify-end gap-2">
+              <Boton variante="secundario" onClick={onReimprimir}>
+                <Printer className="h-4 w-4" /> Reimprimir
+              </Boton>
+              <Boton variante="peligro" onClick={() => { setAnulando(true); setMotivo(''); }}>
+                <Ban className="h-4 w-4" /> Anular cobro
+              </Boton>
+            </div>
+          )}
+        </>
+      )}
     </Modal>
   );
 };

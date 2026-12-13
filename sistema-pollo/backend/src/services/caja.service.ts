@@ -5,6 +5,7 @@ import { aCentimos, aNumero, deCentimos, formatear } from '../utils/dinero';
 import { ConflictError, NotFoundError, ValidationError } from '../utils/errors';
 import * as impresion from './impresion.service';
 import * as plantillas from '../printing/plantillas';
+import logger from '../utils/logger';
 
 export interface PagoSolicitud {
   metodo: MetodoPago;
@@ -323,4 +324,50 @@ export const listarTurnos = async (filtros: { usuarioId?: number; inicio: string
     plin: aNumero(f.plin),
     pedidos: Number(f.pedidos),
   }));
+};
+
+/**
+ * Anular un cobro hecho por error: borra los pagos y la boleta y devuelve el pedido a "por cobrar",
+ * así el turno y el cierre de caja cuadran. Sólo mientras el turno del cobro siga abierto
+ * (si ya se cerró, el arqueo ya se hizo con ese dinero).
+ */
+export const anularCobro = async (pedidoId: number, motivo: string, usuario: UsuarioSesion) => {
+  const res = await enTransaccion(async (conn) => {
+    const [[pedido]] = await conn.query<RowDataPacket[]>('SELECT * FROM pedidos WHERE id_pedidos = ? FOR UPDATE', [pedidoId]);
+    if (!pedido) throw new NotFoundError('Pedido no encontrado');
+    if (pedido.estado !== 'PAGADO') throw new ConflictError('Este pedido no está cobrado');
+
+    const [turnos] = await conn.query<RowDataPacket[]>(
+      `SELECT DISTINCT t.id_turnos_caja, t.cierre FROM pagos p JOIN turnos_caja t ON t.id_turnos_caja = p.turnoCajaId
+        WHERE p.pedidoId = ? FOR UPDATE`,
+      [pedidoId]
+    );
+    if (turnos.some((t) => t.cierre !== null)) {
+      throw new ConflictError('El turno de caja de este cobro ya se cerró: no se puede anular');
+    }
+
+    // El pedido vuelve a ocupar sus mesas: no debe haber otro pedido abierto en ellas
+    const [ocupadas] = await conn.query<RowDataPacket[]>(
+      `SELECT DISTINCT m.numero FROM pedido_mesas pm
+         JOIN pedido_mesas otra ON otra.mesaId = pm.mesaId AND otra.pedidoId <> pm.pedidoId
+         JOIN pedidos o ON o.id_pedidos = otra.pedidoId AND o.estado = 'ABIERTO'
+         JOIN mesas m ON m.id_mesas = pm.mesaId
+        WHERE pm.pedidoId = ?`,
+      [pedidoId]
+    );
+    if (ocupadas.length) {
+      throw new ConflictError(`La mesa ${ocupadas.map((o) => o.numero).join(', ')} ya tiene otro pedido abierto: cóbralo o anúlalo primero`);
+    }
+
+    const [[comp]] = await conn.query<RowDataPacket[]>('SELECT serie, numero FROM comprobantes WHERE pedidoId = ?', [pedidoId]);
+    const [[suma]] = await conn.query<RowDataPacket[]>('SELECT COALESCE(SUM(monto), 0) AS total FROM pagos WHERE pedidoId = ?', [pedidoId]);
+    await conn.query('DELETE FROM pagos WHERE pedidoId = ?', [pedidoId]);
+    await conn.query('DELETE FROM comprobantes WHERE pedidoId = ?', [pedidoId]);
+    await conn.query("UPDATE pedidos SET estado = 'ABIERTO', pagadoEn = NULL WHERE id_pedidos = ?", [pedidoId]);
+    return { comprobante: comp ? `${comp.serie}-${String(comp.numero).padStart(8, '0')}` : null, monto: aNumero(suma.total) };
+  });
+  logger.warn(
+    `Cobro anulado: pedido #${pedidoId}, ${res.comprobante ?? 'sin boleta'}, S/ ${formatear(res.monto)}, por ${usuario.nombre} (id ${usuario.id}). Motivo: ${motivo}`
+  );
+  return { mensaje: `Cobro anulado${res.comprobante ? ` (${res.comprobante})` : ''}: el pedido volvió a "por cobrar"` };
 };

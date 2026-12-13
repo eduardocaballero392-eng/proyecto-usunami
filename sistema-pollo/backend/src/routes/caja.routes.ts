@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { body } from 'express-validator';
+import { body, param } from 'express-validator';
 import { autenticar, permitir } from '../middlewares/auth';
 import { ruta, validar } from '../middlewares/comunes';
 import * as caja from '../services/caja.service';
@@ -51,6 +51,17 @@ router.post(
   validar,
   ruta(async (req, res) => {
     res.json(await caja.cobrar(req.body.pedidoId, req.body.pagos, req.usuario!));
+  })
+);
+
+
+router.post(
+  '/pedidos/:id/anular-cobro',
+  param('id').isInt({ min: 1 }).toInt(),
+  body('motivo').isString().trim().isLength({ min: 3, max: 200 }).withMessage('Escribe el motivo (mínimo 3 letras)'),
+  validar,
+  ruta(async (req, res) => {
+    res.json(await caja.anularCobro(Number(req.params.id), req.body.motivo, req.usuario!));
   })
 );
 
