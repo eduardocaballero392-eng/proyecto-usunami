@@ -331,7 +331,8 @@ export const listarTurnos = async (filtros: { usuarioId?: number; inicio: string
  * así el turno y el cierre de caja cuadran. Sólo mientras el turno del cobro siga abierto
  * (si ya se cerró, el arqueo ya se hizo con ese dinero).
  */
-export const anularCobro = async (pedidoId: number, motivo: string, usuario: UsuarioSesion) => {
+export const anularCobro = async (pedidoId: number, motivoRecibido: string | undefined, usuario: UsuarioSesion) => {
+  const motivo = motivoRecibido?.trim() || 'sin motivo';
   const res = await enTransaccion(async (conn) => {
     const [[pedido]] = await conn.query<RowDataPacket[]>('SELECT * FROM pedidos WHERE id_pedidos = ? FOR UPDATE', [pedidoId]);
     if (!pedido) throw new NotFoundError('Pedido no encontrado');

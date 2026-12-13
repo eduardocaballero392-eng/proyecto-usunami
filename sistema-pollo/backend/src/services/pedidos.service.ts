@@ -195,7 +195,10 @@ export const cambiarMesas = async (pedidoId: number, mesas: number[], usuario: U
 };
 
 /** RF-012: anular un ítem ya enviado (CAJERO/ADMIN, con motivo) + ticket de anulación. */
-export const anularItem = async (pedidoId: number, itemId: number, motivo: string, usuario: UsuarioSesion) => {
+const MOTIVO_POR_DEFECTO = 'Anulado en caja';
+
+export const anularItem = async (pedidoId: number, itemId: number, motivoRecibido: string | undefined, usuario: UsuarioSesion) => {
+  const motivo = motivoRecibido?.trim() || MOTIVO_POR_DEFECTO;
   const res = await enTransaccion(async (conn) => {
     await bloquearPedidoAbierto(conn, pedidoId, usuario);
     const [f] = await conn.query<RowDataPacket[]>(
@@ -240,16 +243,35 @@ export const quitarRecargo = async (pedidoId: number, itemId: number, usuario: U
     return { total: await recalcularTotal(conn, pedidoId), mensaje: 'Recargo retirado' };
   });
 
-/** RF-025: anular un pedido completo (ADMIN). Libera sus mesas. */
-export const anularPedido = async (pedidoId: number, motivo: string, usuario: UsuarioSesion) =>
-  enTransaccion(async (conn) => {
+/** RF-025: anular un pedido completo (Caja o Admin). Libera sus mesas y avisa a cada área que ya imprimió. */
+export const anularPedido = async (pedidoId: number, motivo: string | undefined, usuario: UsuarioSesion) => {
+  const motivoFinal = motivo?.trim() || MOTIVO_POR_DEFECTO;
+  const ids = await enTransaccion(async (conn) => {
     await bloquearPedidoAbierto(conn, pedidoId, usuario);
     await conn.query(
       "UPDATE pedidos SET estado = 'ANULADO', anuladoPor = ?, anuladoEn = NOW(), motivoAnulacion = ? WHERE id_pedidos = ?",
-      [usuario.id, motivo, pedidoId]
+      [usuario.id, motivoFinal, pedidoId]
     );
-    return { mensaje: 'Pedido anulado' };
+    // Aviso de anulación en cada área que imprime (no en CAJA: las bebidas no salen en comandas)
+    const [items] = await conn.query<RowDataPacket[]>(
+      `SELECT d.areaId, d.cantidad, pr.nombre AS productoNombre FROM detalle_pedidos d
+         JOIN productos pr ON pr.id_productos = d.productoId
+        WHERE d.pedidoId = ? AND d.anulado = 0 ORDER BY d.areaId, d.id_detalle_pedidos`,
+      [pedidoId]
+    );
+    const cab = await impresion.cabeceraPedido(conn, pedidoId);
+    const encolados: number[] = [];
+    for (const item of items) {
+      const destino = await impresion.areaDestino(conn, item.areaId);
+      if (!destino || destino.nombre === 'CAJA') continue;
+      const doc = plantillas.anulacion(cab, { cantidad: item.cantidad, productoNombre: item.productoNombre }, motivoFinal, usuario.nombre);
+      encolados.push(await impresion.encolar(conn, { pedidoId, areaId: destino.id, tipo: 'ANULACION', doc }));
+    }
+    return encolados;
   });
+  if (ids.length) impresion.procesarEnSegundoPlano(ids);
+  return { mensaje: 'Pedido anulado' };
+};
 
 /** RF-013: reimprimir la comanda completa (todos los ítems vigentes, por área). */
 export const reimprimir = async (pedidoId: number) => {

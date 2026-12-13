@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Ban, ChevronDown, ChevronUp, LayoutDashboard, LogOut, Plus, Printer, Receipt, RefreshCw, Trash2, Wallet } from 'lucide-react';
+import { AlertTriangle, Ban, ChevronDown, ChevronUp, LayoutDashboard, Loader2, LogOut, Plus, Printer, Receipt, RefreshCw, Trash2, Wallet } from 'lucide-react';
 import api, { mensajeError } from '../../api/cliente';
 import { MetodoPago, Pedido, Turno } from '../../api/tipos';
 import { useAuth } from '../../context/AuthContext';
@@ -341,7 +341,6 @@ const DetalleCobrado = ({ pedidoId, onCerrar, onReimprimir, onAnulado }: {
 }) => {
   const detalle = useDatos(() => api.get<PedidoCobrado>(`/pedidos/${pedidoId}`).then((r) => r.data), [pedidoId]);
   const [anulando, setAnulando] = useState(false);
-  const [motivo, setMotivo] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState('');
   const p = detalle.datos;
@@ -350,7 +349,7 @@ const DetalleCobrado = ({ pedidoId, onCerrar, onReimprimir, onAnulado }: {
     setEnviando(true);
     setError('');
     try {
-      const { data } = await api.post<{ mensaje: string }>(`/caja/pedidos/${pedidoId}/anular-cobro`, { motivo: motivo.trim() });
+      const { data } = await api.post<{ mensaje: string }>(`/caja/pedidos/${pedidoId}/anular-cobro`);
       onAnulado(data.mensaje);
     } catch (e) {
       setError(mensajeError(e));
@@ -405,16 +404,9 @@ const DetalleCobrado = ({ pedidoId, onCerrar, onReimprimir, onAnulado }: {
                 Se borrará el cobro y la boleta, y el pedido volverá a <b>Pedidos por cobrar</b> para cobrarlo bien.
                 El dinero sale del turno de caja.
               </p>
-              <input
-                autoFocus
-                value={motivo}
-                onChange={(e) => setMotivo(e.target.value)}
-                placeholder="Motivo (ej. se cobró la mesa equivocada)"
-                className="h-10 w-full rounded-lg border border-borde bg-superficie px-2 text-sm"
-              />
               <div className="flex justify-end gap-2">
                 <Boton variante="secundario" onClick={() => setAnulando(false)}>Cancelar</Boton>
-                <Boton variante="peligro" cargando={enviando} disabled={motivo.trim().length < 3} onClick={anular}>
+                <Boton variante="peligro" cargando={enviando} onClick={anular}>
                   <Ban className="h-4 w-4" /> Confirmar anulación
                 </Boton>
               </div>
@@ -424,7 +416,7 @@ const DetalleCobrado = ({ pedidoId, onCerrar, onReimprimir, onAnulado }: {
               <Boton variante="secundario" onClick={onReimprimir}>
                 <Printer className="h-4 w-4" /> Reimprimir
               </Boton>
-              <Boton variante="peligro" onClick={() => { setAnulando(true); setMotivo(''); }}>
+              <Boton variante="peligro" onClick={() => setAnulando(true)}>
                 <Ban className="h-4 w-4" /> Anular cobro
               </Boton>
             </div>
@@ -441,8 +433,30 @@ const DetallePedido = ({ pedido, puedeCobrar, onCerrar, onCambio, onCobrar, onAv
   onAviso: (a: { tipo: 'error' | 'exito'; texto: string }) => void;
 }) => {
   const [anulandoItem, setAnulandoItem] = useState<number | null>(null);
-  const [motivo, setMotivo] = useState('');
+  const [confirmarAnularPedido, setConfirmarAnularPedido] = useState(false);
+  const [anulandoPedido, setAnulandoPedido] = useState(false);
   const [error, setError] = useState('');
+
+  const anularItem = async (itemId: number) => {
+    setAnulandoItem(itemId);
+    await ejecutar(() => api.post(`/pedidos/${pedido.id_pedidos}/items/${itemId}/anular`), 'Plato quitado del pedido');
+    setAnulandoItem(null);
+  };
+
+  const anularPedido = async () => {
+    setAnulandoPedido(true);
+    setError('');
+    try {
+      await api.post(`/pedidos/${pedido.id_pedidos}/anular`);
+      onAviso({ tipo: 'exito', texto: `Pedido #${pedido.id_pedidos} anulado` });
+      onCambio();
+      onCerrar();
+    } catch (e) {
+      setError(mensajeError(e));
+      setAnulandoPedido(false);
+      setConfirmarAnularPedido(false);
+    }
+  };
 
   const ejecutar = async (fn: () => Promise<unknown>, ok: string) => {
     setError('');
@@ -471,7 +485,7 @@ const DetallePedido = ({ pedido, puedeCobrar, onCerrar, onCambio, onCobrar, onAv
                 {i.opciones && <p className="text-xs text-tinta-3">+ {i.opciones}</p>}
                 {i.nota && <p className="text-xs text-tinta-3">Nota: {i.nota}</p>}
                 {i.recargoUnitario > 0 && !i.anulado && <p className="text-xs text-tinta-3">Envase: +{S(i.cantidad * i.recargoUnitario)}</p>}
-                {i.anulado && <p className="text-xs text-red-700 dark:text-red-400">Anulado: {i.motivoAnulacion}</p>}
+                {i.anulado && <p className="text-xs text-red-700 dark:text-red-400">Anulado{i.motivoAnulacion && i.motivoAnulacion !== 'Anulado en caja' ? `: ${i.motivoAnulacion}` : ''}</p>}
               </div>
               <p className="num shrink-0">{S(i.cantidad * (i.precioUnitario + i.recargoUnitario))}</p>
               {!i.anulado && (
@@ -481,20 +495,12 @@ const DetallePedido = ({ pedido, puedeCobrar, onCerrar, onCambio, onCobrar, onAv
                       Sin envase
                     </button>
                   )}
-                  <button onClick={() => { setAnulandoItem(i.id_detalle_pedidos); setMotivo(''); }} className="flex h-9 w-9 items-center justify-center rounded-lg text-red-700 hover:bg-fondo dark:text-red-400" aria-label={`Anular ${i.productoNombre}`}>
-                    <Trash2 className="h-4 w-4" />
+                  <button disabled={anulandoItem !== null} onClick={() => anularItem(i.id_detalle_pedidos)} className="flex h-9 w-9 items-center justify-center rounded-lg text-red-700 hover:bg-fondo disabled:opacity-40 dark:text-red-400" aria-label={`Quitar ${i.productoNombre}`} title="Quitar del pedido">
+                    {anulandoItem === i.id_detalle_pedidos ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
                   </button>
                 </div>
               )}
             </div>
-            {anulandoItem === i.id_detalle_pedidos && (
-              <div className="mt-2 flex gap-2 rounded-xl bg-fondo p-2">
-                <input autoFocus value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Motivo de anulación" className="h-10 min-w-0 flex-1 rounded-lg border border-borde bg-superficie px-2 text-sm" />
-                <Boton variante="peligro" disabled={motivo.trim().length < 3} className="text-sm" onClick={() => ejecutar(() => api.post(`/pedidos/${pedido.id_pedidos}/items/${i.id_detalle_pedidos}/anular`, { motivo }), 'Ítem anulado; se imprimió el aviso en cocina').then(() => setAnulandoItem(null))}>
-                  <Ban className="h-4 w-4" /> Anular
-                </Boton>
-              </div>
-            )}
           </li>
         ))}
       </ul>
@@ -508,6 +514,18 @@ const DetallePedido = ({ pedido, puedeCobrar, onCerrar, onCambio, onCobrar, onAv
         <p className="num text-2xl font-bold">{S(pedido.total)}</p>
       </div>
       <div className="mt-4 flex flex-wrap justify-end gap-2">
+        {confirmarAnularPedido ? (
+          <>
+            <Boton variante="secundario" onClick={() => setConfirmarAnularPedido(false)}>No</Boton>
+            <Boton variante="peligro" cargando={anulandoPedido} onClick={anularPedido}>
+              <Ban className="h-4 w-4" /> Sí, anular todo el pedido
+            </Boton>
+          </>
+        ) : (
+          <Boton variante="peligro" className="mr-auto" onClick={() => setConfirmarAnularPedido(true)}>
+            <Ban className="h-4 w-4" /> Anular pedido
+          </Boton>
+        )}
         <Boton variante="secundario" onClick={() => ejecutar(() => api.post(`/pedidos/${pedido.id_pedidos}/reimprimir`), 'Reimprimiendo comandas')}>
           <Printer className="h-4 w-4" /> Reimprimir
         </Boton>

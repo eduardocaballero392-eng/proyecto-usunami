@@ -10,7 +10,8 @@ router.use(autenticar);
 
 const idPedido = param('id').isInt({ min: 1 }).toInt();
 const idItem = param('itemId').isInt({ min: 1 }).toInt();
-const motivo = body('motivo').isString().trim().isLength({ min: 3, max: 255 }).withMessage('Indica el motivo (mín. 3 caracteres)');
+// Motivo opcional: en caja se anula con un clic
+const motivo = body('motivo').optional({ values: 'falsy' }).isString().trim().isLength({ max: 255 });
 const reglasItems = [
   body('items').isArray({ min: 1, max: 100 }).withMessage('Agrega al menos un producto'),
   body('items.*.productoId').isInt({ min: 1 }).toInt(),
@@ -124,7 +125,7 @@ router.post(
 
 router.post(
   '/pedidos/:id/anular',
-  permitir('ADMIN'),
+  permitir('CAJERO'),
   idPedido,
   motivo,
   validar,

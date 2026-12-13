@@ -58,7 +58,7 @@ router.post(
 router.post(
   '/pedidos/:id/anular-cobro',
   param('id').isInt({ min: 1 }).toInt(),
-  body('motivo').isString().trim().isLength({ min: 3, max: 200 }).withMessage('Escribe el motivo (mínimo 3 letras)'),
+  body('motivo').optional({ values: 'falsy' }).isString().trim().isLength({ max: 200 }),
   validar,
   ruta(async (req, res) => {
     res.json(await caja.anularCobro(Number(req.params.id), req.body.motivo, req.usuario!));
