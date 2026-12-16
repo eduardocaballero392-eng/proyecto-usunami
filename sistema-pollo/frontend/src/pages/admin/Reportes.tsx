@@ -3,7 +3,7 @@ import api from '../../api/cliente';
 import { AnalisisPeriodo, TurnoDetalle, TurnoReporte } from '../../api/tipos';
 import { Aviso, Modal, Spinner, Tarjeta, useDatos } from '../../components/ui';
 import { BarrasRanking, GraficoPastel, Kpi, LineaTiempo, TarjetaGrafico, Variacion } from '../../components/charts/Graficos';
-import { S, Scorto, fechaCorta, fechaHora, hora, horaDe, hoyLima, num, sumarDias, variacion } from '../../utils/formato';
+import { S, Scorto, fechaCorta, fechaHora, hora, hoyLima, num, sumarDias, variacion } from '../../utils/formato';
 
 type Preset = 'hoy' | 'ayer' | 'semana' | 'semana_ant' | 'mes' | 'mes_ant' | 'dia' | 'rango';
 
@@ -48,6 +48,8 @@ const PRESETS: { valor: Preset; texto: string }[] = [
   { valor: 'rango', texto: 'Rango de fechas' },
 ];
 
+type Metodo = 'EFECTIVO' | 'YAPE' | 'PLIN';
+
 const TIPOS: Record<string, string> = { MESA: 'Mesa', LLEVAR: 'Llevar', DELIVERY: 'Delivery' };
 
 /** Monto con signo: "Falta" en rojo, "Sobra" neutro, "Cuadra" en verde. */
@@ -64,10 +66,14 @@ const Diferencia = ({ valor }: { valor: number }) =>
 /** Detalle de un cierre de caja: de dónde sale el esperado y cada cobro del turno. */
 const DetalleCierre = ({ turnoId, onCerrar }: { turnoId: number; onCerrar: () => void }) => {
   const { datos: t, error, cargando } = useDatos(() => api.get<TurnoDetalle>(`/reportes/turnos/${turnoId}`).then((r) => r.data), [turnoId]);
-  const [metodo, setMetodo] = useState<'EFECTIVO' | 'TODOS'>('EFECTIVO');
-  const pagos = t?.pagos.filter((p) => metodo === 'TODOS' || p.metodo === metodo) ?? [];
-  const recibido = pagos.reduce((s, p) => s + (p.montoRecibido ?? p.monto), 0);
+  const [metodo, setMetodo] = useState<Metodo>('EFECTIVO');
+  const pagos = t?.pagos.filter((p) => p.metodo === metodo) ?? [];
+  const cobrado = pagos.reduce((s, p) => s + p.monto, 0);
   const vueltos = pagos.reduce((s, p) => s + p.vuelto, 0);
+  const resumen = (m: Metodo) => {
+    const lista = t?.pagos.filter((p) => p.metodo === m) ?? [];
+    return `${METODOS[m]} · ${lista.length} cobro(s) · ${S(lista.reduce((s, p) => s + p.monto, 0))}`;
+  };
 
   return (
     <Modal abierto titulo={t ? `Cierre de caja · ${t.cajero}` : 'Cierre de caja'} onCerrar={onCerrar} ancho="max-w-3xl">
@@ -84,19 +90,19 @@ const DetalleCierre = ({ turnoId, onCerrar }: { turnoId: number; onCerrar: () =>
           <div className="rounded-xl border border-borde">
             <dl className="num divide-y divide-borde/60 text-sm">
               <div className="flex justify-between px-4 py-2">
-                <dt className="text-tinta-2">Monto inicial (sencillo)</dt>
+                <dt className="text-tinta-2">Con cuánto se abrió la caja (sencillo)</dt>
                 <dd>{S(t.montoInicial)}</dd>
               </div>
               <div className="flex justify-between px-4 py-2">
-                <dt className="text-tinta-2">+ Cobrado en efectivo</dt>
+                <dt className="text-tinta-2">+ Lo que se cobró en efectivo</dt>
                 <dd>{S(t.efectivo)}</dd>
               </div>
               <div className="flex justify-between px-4 py-2 font-semibold">
-                <dt>= Efectivo que debía haber</dt>
+                <dt>= Lo que debía haber en la caja</dt>
                 <dd>{t.montoEsperado !== null ? S(t.montoEsperado) : '—'}</dd>
               </div>
               <div className="flex justify-between px-4 py-2 font-semibold">
-                <dt>Efectivo contado al cerrar</dt>
+                <dt>Lo que se contó al cerrar</dt>
                 <dd>{t.montoFinal !== null ? S(t.montoFinal) : '—'}</dd>
               </div>
               <div className="flex justify-between bg-fondo px-4 py-3 text-base font-bold">
@@ -121,60 +127,60 @@ const DetalleCierre = ({ turnoId, onCerrar }: { turnoId: number; onCerrar: () =>
             </Aviso>
           )}
 
-          {/* Cobros del turno */}
+          {/* Cobros del turno, contados como lo haría una persona */}
           <div>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="font-semibold">Cobros del turno</h3>
-              <select value={metodo} onChange={(e) => setMetodo(e.target.value as 'EFECTIVO' | 'TODOS')} className="h-9 rounded-lg border border-borde bg-superficie px-2 text-sm" aria-label="Método de pago">
-                <option value="EFECTIVO">Sólo efectivo</option>
-                <option value="TODOS">Todos los métodos</option>
+              <h3 className="font-semibold">¿Qué se cobró en este turno?</h3>
+              <select value={metodo} onChange={(e) => setMetodo(e.target.value as Metodo)} className="h-9 rounded-lg border border-borde bg-superficie px-2 text-sm" aria-label="Forma de pago">
+                {(['EFECTIVO', 'YAPE', 'PLIN'] as const).map((m) => (
+                  <option key={m} value={m}>
+                    {resumen(m)}
+                  </option>
+                ))}
               </select>
             </div>
             {!pagos.length ? (
-              <p className="py-6 text-center text-sm text-tinta-3">Sin cobros{metodo === 'EFECTIVO' ? ' en efectivo' : ''} en este turno</p>
+              <p className="py-6 text-center text-sm text-tinta-3">En este turno no se cobró nada con {METODOS[metodo]}</p>
             ) : (
-              <div className="max-h-80 overflow-auto">
-                <table className="w-full min-w-[620px] text-sm">
-                  <thead className="sticky top-0 bg-superficie text-left text-tinta-3">
-                    <tr className="border-b border-borde">
-                      <th className="py-2 pr-3 font-medium">Hora</th>
-                      <th className="py-2 pr-3 font-medium">Pedido</th>
-                      <th className="py-2 pr-3 font-medium">Mozo</th>
-                      {metodo === 'TODOS' && <th className="py-2 pr-3 font-medium">Método</th>}
-                      <th className="py-2 pr-3 text-right font-medium">Cobrado</th>
-                      <th className="py-2 pr-3 text-right font-medium">Recibido</th>
-                      <th className="py-2 text-right font-medium">Vuelto</th>
-                    </tr>
-                  </thead>
-                  <tbody className="num">
-                    {pagos.map((p) => (
-                      <tr key={p.id_pagos} className="border-b border-borde/60">
-                        <td className="py-1.5 pr-3">{horaDe(p.creadoEn)}</td>
-                        <td className="py-1.5 pr-3">
-                          #{p.pedidoId} · {TIPOS[p.tipo] ?? p.tipo}
-                          {p.mesas ? ` ${p.mesas}` : ''}
-                          {p.comprobante && <span className="block text-xs text-tinta-3">{p.comprobante}</span>}
-                        </td>
-                        <td className="py-1.5 pr-3">{p.mozo}</td>
-                        {metodo === 'TODOS' && <td className="py-1.5 pr-3">{METODOS[p.metodo]}</td>}
-                        <td className="py-1.5 pr-3 text-right">{S(p.monto)}</td>
-                        <td className="py-1.5 pr-3 text-right">{p.montoRecibido !== null ? S(p.montoRecibido) : '—'}</td>
-                        <td className="py-1.5 text-right">{p.vuelto ? S(p.vuelto) : '—'}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot className="num font-semibold">
-                    <tr>
-                      <td className="py-2 pr-3" colSpan={metodo === 'TODOS' ? 4 : 3}>
-                        {num(pagos.length)} cobro(s)
-                      </td>
-                      <td className="py-2 pr-3 text-right">{S(pagos.reduce((s, p) => s + p.monto, 0))}</td>
-                      <td className="py-2 pr-3 text-right">{S(recibido)}</td>
-                      <td className="py-2 text-right">{S(vueltos)}</td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
+              <>
+                <p className="mb-2 text-sm text-tinta-2">
+                  Se cobraron <b>{num(pagos.length)}</b> pedido(s) con {METODOS[metodo]} por un total de <b>{S(cobrado)}</b>
+                  {metodo === 'EFECTIVO' && vueltos > 0 && (
+                    <>
+                      {' '}
+                      y se entregaron <b>{S(vueltos)}</b> de vuelto
+                    </>
+                  )}
+                  .
+                </p>
+                <ul className="max-h-80 divide-y divide-borde/60 overflow-auto rounded-xl border border-borde">
+                  {pagos.map((p) => {
+                    const donde = p.tipo === 'MESA' ? `Mesa ${p.mesas ?? ''}`.trim() : TIPOS[p.tipo] === 'Llevar' ? 'Para llevar' : TIPOS[p.tipo] ?? p.tipo;
+                    const conVuelto = p.metodo === 'EFECTIVO' && p.montoRecibido !== null && p.montoRecibido > p.monto;
+                    return (
+                      <li key={p.id_pagos} className="flex items-start justify-between gap-3 px-4 py-2.5">
+                        <div className="min-w-0">
+                          <p className="font-medium">{donde}</p>
+                          <p className="text-xs text-tinta-3">
+                            Atendió {p.mozo} · Pedido #{p.pedidoId}
+                            {p.comprobante ? ` · Boleta ${p.comprobante}` : ''}
+                          </p>
+                        </div>
+                        <div className="num shrink-0 text-right">
+                          <p className="font-semibold">{S(p.monto)}</p>
+                          <p className="text-xs text-tinta-3">
+                            {p.metodo !== 'EFECTIVO'
+                              ? `Pagó por ${METODOS[p.metodo]}`
+                              : conVuelto
+                                ? `Pagó con ${S(p.montoRecibido!)} · vuelto ${S(p.vuelto)}`
+                                : 'Pagó exacto'}
+                          </p>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </>
             )}
           </div>
         </div>
@@ -415,7 +421,7 @@ const Reportes = () => {
             </div>
           </div>
 
-          <div className="grid gap-5 lg:grid-cols-2">
+          <div>
             {/* RF-029 */}
             <TarjetaGrafico
               titulo="Desempeño por mozo"
@@ -439,26 +445,6 @@ const Reportes = () => {
               />
             </TarjetaGrafico>
 
-            {/* RF-032 (en rangos de varios días) */}
-            {!unDia && (
-              <TarjetaGrafico
-                titulo="Horas pico"
-                subtitulo="Total del período por hora en que se tomó el pedido"
-                filas={a.ventas.pedidos ? horas : []}
-                columnas={[
-                  { titulo: 'Hora', valor: (h) => `${hora(h.hora)}–${hora(h.hora + 1)}` },
-                  { titulo: 'Pedidos', valor: (h) => num(h.pedidos), derecha: true },
-                  { titulo: 'Total', valor: (h) => S(h.total), derecha: true },
-                ]}
-              >
-                <LineaTiempo
-                  puntos={horas.map((h) => ({ etiqueta: hora(h.hora), detalle: `${hora(h.hora)} – ${hora(h.hora + 1)}`, valor: h.total, extra: `${num(h.pedidos)} pedidos` }))}
-                  formatoY={Scorto}
-                  formatoValor={S}
-                  marcar={pico}
-                />
-              </TarjetaGrafico>
-            )}
           </div>
 
           {/* RF-033 */}
