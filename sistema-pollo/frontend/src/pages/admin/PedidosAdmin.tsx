@@ -2,14 +2,13 @@ import { useState } from 'react';
 import { Ban } from 'lucide-react';
 import api, { mensajeError } from '../../api/cliente';
 import { Pedido } from '../../api/tipos';
-import { Aviso, Boton, Campo, Modal, Spinner, Tarjeta, useDatos } from '../../components/ui';
+import { Aviso, Boton, Modal, Spinner, Tarjeta, useDatos } from '../../components/ui';
 import { S, horaDe, minutosDesde, tituloPedido } from '../../utils/formato';
 
 /** Pedidos en curso + RF-025: anulación de un pedido completo (sólo ADMIN). */
 const PedidosAdmin = () => {
   const { datos, error, cargando, recargar } = useDatos(() => api.get<Pedido[]>('/pedidos/activos').then((r) => r.data), [], 20_000);
   const [anulando, setAnulando] = useState<Pedido | null>(null);
-  const [motivo, setMotivo] = useState('');
   const [errorModal, setErrorModal] = useState('');
   const [enviando, setEnviando] = useState(false);
   const [pagina, setPagina] = useState(1);
@@ -26,9 +25,8 @@ const PedidosAdmin = () => {
     setEnviando(true);
     setErrorModal('');
     try {
-      await api.post(`/pedidos/${anulando.id_pedidos}/anular`, { motivo });
+      await api.post(`/pedidos/${anulando.id_pedidos}/anular`, {});
       setAnulando(null);
-      setMotivo('');
       recargar(true);
     } catch (e) {
       setErrorModal(mensajeError(e));
@@ -110,12 +108,11 @@ const PedidosAdmin = () => {
 
       <Modal abierto={!!anulando} titulo={`Anular ${anulando ? tituloPedido(anulando) : ''}`} onCerrar={() => setAnulando(null)}>
         <div className="space-y-4">
-          <p className="text-sm text-tinta-2">El pedido quedará ANULADO, no sumará en ventas y sus mesas se liberarán. Queda registrado quién lo anuló.</p>
+          <p className="text-base">¿Seguro que quieres anular este pedido?</p>
           {errorModal && <Aviso>{errorModal}</Aviso>}
-          <Campo etiqueta="Motivo (obligatorio)" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ej. Cliente se retiró sin consumir" />
           <div className="flex justify-end gap-2">
-            <Boton variante="secundario" onClick={() => setAnulando(null)}>Cancelar</Boton>
-            <Boton variante="peligro" disabled={motivo.trim().length < 3} cargando={enviando} onClick={anular}>Anular pedido</Boton>
+            <Boton variante="secundario" onClick={() => setAnulando(null)}>No</Boton>
+            <Boton variante="peligro" cargando={enviando} onClick={anular}>Sí, anular</Boton>
           </div>
         </div>
       </Modal>
