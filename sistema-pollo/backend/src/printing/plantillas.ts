@@ -19,6 +19,8 @@ export interface ItemImpresion {
   productoNombre: string;
   nota?: string | null;
   opciones?: string[];
+  /** El plato se empaca para llevar (puede pasar dentro de un pedido de mesa) */
+  paraLlevar?: boolean;
 }
 
 /** "MESA 4 Y 5" | "PARA LLEVAR" | "DELIVERY" */
@@ -38,6 +40,25 @@ const lineasItems = (items: ItemImpresion[]): Linea[] =>
     { vacia: true } as Linea,
   ]);
 
+/**
+ * Ítems de la comanda. En un pedido de MESA donde algún plato es para llevar,
+ * se separan en dos bloques para que cocina sepa qué servir y qué empacar.
+ */
+const lineasComanda = (p: CabeceraPedido, items: ItemImpresion[]): Linea[] => {
+  const llevar = items.filter((i) => i.paraLlevar);
+  if (p.tipo !== 'MESA' || llevar.length === 0) return lineasItems(items);
+  const mesa = items.filter((i) => !i.paraLlevar);
+  return [
+    ...(mesa.length
+      ? [{ texto: '>> PARA MESA <<', negrita: true, alinear: 'centro' } as Linea, { vacia: true } as Linea, ...lineasItems(mesa)]
+      : []),
+    ...(mesa.length ? [{ separador: '-' } as Linea] : []),
+    { texto: '>> PARA LLEVAR <<', grande: true, negrita: true, alinear: 'centro' } as Linea,
+    { vacia: true } as Linea,
+    ...lineasItems(llevar),
+  ];
+};
+
 /** RF-008 / RF-009: comanda por área (ronda ≥ 2 → "AGREGADO"). */
 export const comanda = (p: CabeceraPedido, items: ItemImpresion[], ronda: number, area: string): Documento => ({
   lineas: [
@@ -49,7 +70,7 @@ export const comanda = (p: CabeceraPedido, items: ItemImpresion[], ronda: number
     { texto: `Hora: ${hora()}${ronda >= 2 ? `   Ronda ${ronda}` : ''}` },
     ...(p.tipo === 'DELIVERY' && p.observacion ? [{ texto: `Dir: ${p.observacion}` } as Linea] : []),
     { separador: '-' },
-    ...lineasItems(items),
+    ...lineasComanda(p, items),
     { separador: '-' },
   ],
 });

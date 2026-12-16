@@ -18,6 +18,7 @@ const reglasItems = [
   body('items.*.cantidad').isInt({ min: 1, max: 99 }).withMessage('Cantidad entre 1 y 99').toInt(),
   body('items.*.nota').optional({ values: 'null' }).isString().trim().isLength({ max: 255 }),
   body('items.*.opciones').optional().isArray({ max: 10 }),
+  body('items.*.paraLlevar').optional({ values: 'null' }).isBoolean().toBoolean(),
   body('items.*.opciones.*').isInt({ min: 1 }).toInt(),
 ];
 

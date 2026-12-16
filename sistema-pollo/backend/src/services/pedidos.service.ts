@@ -91,9 +91,9 @@ const insertarItems = async (conn: Conexion, pedidoId: number, tipo: TipoPedido,
     subtotal += item.cantidad * (precioCent + recargoCent);
 
     const [res] = await conn.query<ResultSetHeader>(
-      `INSERT INTO detalle_pedidos (pedidoId, productoId, areaId, cantidad, precioUnitario, recargoUnitario, ronda, nota)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [pedidoId, prod.id_productos, prod.areaId, item.cantidad, deCentimos(precioCent), deCentimos(recargoCent), ronda, item.nota?.trim() || null]
+      `INSERT INTO detalle_pedidos (pedidoId, productoId, areaId, cantidad, precioUnitario, recargoUnitario, paraLlevar, ronda, nota)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [pedidoId, prod.id_productos, prod.areaId, item.cantidad, deCentimos(precioCent), deCentimos(recargoCent), aplicarRecargo ? 1 : 0, ronda, item.nota?.trim() || null]
     );
     for (const o of opciones) {
       await conn.query(

@@ -69,7 +69,7 @@ export const encolarComandas = async (conn: Conexion, pedidoId: number, rondas: 
   const cab = await cabeceraPedido(conn, pedidoId);
   const filtroRonda = rondas ? `AND d.ronda IN (${rondas.map(() => '?').join(',')})` : '';
   const [items] = await conn.query<RowDataPacket[]>(
-    `SELECT d.id_detalle_pedidos, d.areaId, a.nombre AS areaNombre, d.cantidad, d.nota, d.ronda,
+    `SELECT d.id_detalle_pedidos, d.areaId, a.nombre AS areaNombre, d.cantidad, d.nota, d.ronda, d.paraLlevar,
             pr.nombre AS productoNombre,
             (SELECT GROUP_CONCAT(o.nombre SEPARATOR '||') FROM detalle_pedido_opciones o
               WHERE o.detallePedidoId = d.id_detalle_pedidos) AS opciones
@@ -93,6 +93,7 @@ export const encolarComandas = async (conn: Conexion, pedidoId: number, rondas: 
       productoNombre: i.productoNombre,
       nota: i.nota,
       opciones: i.opciones ? String(i.opciones).split('||') : [],
+      paraLlevar: Boolean(i.paraLlevar),
     });
   }
 

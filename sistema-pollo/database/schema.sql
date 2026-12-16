@@ -170,6 +170,7 @@ CREATE TABLE detalle_pedidos (
   cantidad         SMALLINT UNSIGNED NOT NULL,
   precioUnitario   DECIMAL(10,2) NOT NULL,              -- precio base + opciones, congelado
   recargoUnitario  DECIMAL(10,2) NOT NULL DEFAULT 0.00, -- recargo "para llevar", congelado
+  paraLlevar       TINYINT(1)    NOT NULL DEFAULT 0,    -- el plato se empaca (aunque el pedido sea de mesa)
   ronda            SMALLINT UNSIGNED NOT NULL DEFAULT 1,
   nota             VARCHAR(255)  NULL,
   anulado          TINYINT(1)    NOT NULL DEFAULT 0,
