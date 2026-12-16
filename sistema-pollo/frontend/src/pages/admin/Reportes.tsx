@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { ReactNode, useState } from 'react';
 import api from '../../api/cliente';
-import { AnalisisPeriodo, TurnoDetalle, TurnoReporte } from '../../api/tipos';
+import { AnalisisPeriodo, PagoTurno, TurnoDetalle, TurnoReporte } from '../../api/tipos';
 import { Aviso, Modal, Spinner, Tarjeta, useDatos } from '../../components/ui';
 import { BarrasRanking, GraficoPastel, Kpi, LineaTiempo, TarjetaGrafico, Variacion } from '../../components/charts/Graficos';
 import { S, Scorto, fechaCorta, fechaHora, hora, hoyLima, num, sumarDias, variacion } from '../../utils/formato';
@@ -63,6 +63,21 @@ const Diferencia = ({ valor }: { valor: number }) =>
     </span>
   );
 
+const EstadoLinea = ({ ok, titulo, detalle }: { ok: boolean | null; titulo: string; detalle: ReactNode }) => (
+  <li className="flex items-start gap-3 px-4 py-2.5">
+    <span
+      className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white ${ok === null ? 'bg-tinta-3' : ok ? 'bg-green-600' : 'bg-red-600'}`}
+      aria-hidden
+    >
+      {ok === null ? '…' : ok ? '✓' : '!'}
+    </span>
+    <div className="min-w-0">
+      <p className="font-semibold">{titulo}</p>
+      <div className="text-tinta-2">{detalle}</div>
+    </div>
+  </li>
+);
+
 /** Detalle de un cierre de caja: de dónde sale el esperado y cada cobro del turno. */
 const DetalleCierre = ({ turnoId, onCerrar }: { turnoId: number; onCerrar: () => void }) => {
   const { datos: t, error, cargando } = useDatos(() => api.get<TurnoDetalle>(`/reportes/turnos/${turnoId}`).then((r) => r.data), [turnoId]);
@@ -70,6 +85,14 @@ const DetalleCierre = ({ turnoId, onCerrar }: { turnoId: number; onCerrar: () =>
   const pagos = t?.pagos.filter((p) => p.metodo === metodo) ?? [];
   const cobrado = pagos.reduce((s, p) => s + p.monto, 0);
   const vueltos = pagos.reduce((s, p) => s + p.vuelto, 0);
+  // Pedidos cuyo cobro (sumando todas sus formas de pago) no llega al total del pedido
+  const incompletos = Object.values(
+    (t?.pagos ?? []).reduce<Record<number, { p: PagoTurno; pagadoC: number }>>((acc, x) => {
+      (acc[x.pedidoId] ??= { p: x, pagadoC: 0 }).pagadoC += Math.round(x.monto * 100);
+      return acc;
+    }, {})
+  ).filter((x) => x.pagadoC < Math.round(x.p.totalPedido * 100));
+  const totalMetodo = (m: Metodo) => (t?.pagos ?? []).filter((p) => p.metodo === m).reduce((s, p) => s + p.monto, 0);
   const resumen = (m: Metodo) => {
     const lista = t?.pagos.filter((p) => p.metodo === m) ?? [];
     return `${METODOS[m]} · ${lista.length} cobro(s) · ${S(lista.reduce((s, p) => s + p.monto, 0))}`;
@@ -82,39 +105,6 @@ const DetalleCierre = ({ turnoId, onCerrar }: { turnoId: number; onCerrar: () =>
         cargando && <Spinner texto="Cargando detalle…" />
       ) : (
         <div className="space-y-5">
-          <p className="text-sm text-tinta-3">
-            Apertura {fechaHora(t.apertura)} · Cierre {t.cierre ? fechaHora(t.cierre) : 'pendiente'} · {num(t.pedidos)} pedido(s) cobrados
-          </p>
-
-          {/* Cuadre paso a paso */}
-          <div className="rounded-xl border border-borde">
-            <dl className="num divide-y divide-borde/60 text-sm">
-              <div className="flex justify-between px-4 py-2">
-                <dt className="text-tinta-2">Con cuánto se abrió la caja (sencillo)</dt>
-                <dd>{S(t.montoInicial)}</dd>
-              </div>
-              <div className="flex justify-between px-4 py-2">
-                <dt className="text-tinta-2">+ Lo que se cobró en efectivo</dt>
-                <dd>{S(t.efectivo)}</dd>
-              </div>
-              <div className="flex justify-between px-4 py-2 font-semibold">
-                <dt>= Lo que debía haber en la caja</dt>
-                <dd>{t.montoEsperado !== null ? S(t.montoEsperado) : '—'}</dd>
-              </div>
-              <div className="flex justify-between px-4 py-2 font-semibold">
-                <dt>Lo que se contó al cerrar</dt>
-                <dd>{t.montoFinal !== null ? S(t.montoFinal) : '—'}</dd>
-              </div>
-              <div className="flex justify-between bg-fondo px-4 py-3 text-base font-bold">
-                <dt>Diferencia</dt>
-                <dd>{t.diferencia !== null ? <Diferencia valor={t.diferencia} /> : '—'}</dd>
-              </div>
-            </dl>
-          </div>
-          <p className="-mt-3 text-xs text-tinta-3">
-            Yape {S(t.yape)} · Plin {S(t.plin)} — no entran al cuadre porque no son efectivo en caja.
-          </p>
-
           {t.diferencia !== null && t.diferencia < 0 && (
             <Aviso tipo="info">
               Faltan <b>{S(Math.abs(t.diferencia))}</b> en la caja. Revisa abajo los cobros en efectivo: un vuelto mal entregado, un pago
@@ -181,6 +171,76 @@ const DetalleCierre = ({ turnoId, onCerrar }: { turnoId: number; onCerrar: () =>
                   })}
                 </ul>
               </>
+            )}
+          </div>
+
+          {/* Resumen final: cada forma de pago y qué pudo pasar */}
+          <div>
+            <h3 className="mb-2 font-semibold">Resumen final</h3>
+            <ul className="divide-y divide-borde/60 rounded-xl border border-borde text-sm">
+              <EstadoLinea
+                ok={t.diferencia === null ? null : t.diferencia === 0}
+                titulo="Efectivo"
+                detalle={
+                  t.diferencia === null
+                    ? 'La caja aún no se ha cerrado'
+                    : t.diferencia === 0
+                      ? `Todo listo: había ${S(t.montoFinal ?? 0)} y se contó lo mismo`
+                      : t.diferencia < 0
+                        ? `Faltan ${S(Math.abs(t.diferencia))}: debía haber ${S(t.montoEsperado ?? 0)} y se contaron ${S(t.montoFinal ?? 0)}`
+                        : `Sobran ${S(t.diferencia)}: debía haber ${S(t.montoEsperado ?? 0)} y se contaron ${S(t.montoFinal ?? 0)}`
+                }
+              />
+              {(['YAPE', 'PLIN'] as const).map((m) => (
+                <EstadoLinea
+                  key={m}
+                  ok
+                  titulo={METODOS[m]}
+                  detalle={
+                    totalMetodo(m) > 0
+                      ? `Listo: se registraron ${S(totalMetodo(m))}. Confírmalo con lo que llegó al celular de ${METODOS[m]}`
+                      : `Listo: no hubo cobros con ${METODOS[m]}`
+                  }
+                />
+              ))}
+              <EstadoLinea
+                ok={incompletos.length === 0}
+                titulo="Pedidos"
+                detalle={
+                  incompletos.length === 0 ? (
+                    'Todo listo: cada pedido se cobró completo'
+                  ) : (
+                    <>
+                      {incompletos.length} pedido(s) no se cobraron completos:
+                      {incompletos.map(({ p, pagadoC }) => (
+                        <span key={p.pedidoId} className="block">
+                          · Pedido #{p.pedidoId} ({p.tipo === 'MESA' ? `Mesa ${p.mesas ?? ''}` : TIPOS[p.tipo] ?? p.tipo}): costaba {S(p.totalPedido)} y se cobró {S(pagadoC / 100)} —
+                          faltó cobrar {S(p.totalPedido - pagadoC / 100)}
+                        </span>
+                      ))}
+                    </>
+                  )
+                }
+              />
+            </ul>
+
+            {t.diferencia !== null && t.diferencia !== 0 && (
+              <div className="mt-3 rounded-xl bg-fondo px-4 py-3 text-sm">
+                <p className="mb-1 font-semibold">¿Qué pudo pasar?</p>
+                {t.diferencia < 0 ? (
+                  incompletos.length ? (
+                    <p>Hay pedidos mal registrados o que no se terminaron de cobrar (ver arriba). Revisa esos pedidos primero.</p>
+                  ) : (
+                    <p>
+                      Todos los pedidos se registraron y cobraron bien, así que la diferencia no viene de un pedido. El dinero salió de la caja:
+                      un vuelto mal dado, un pago que en realidad fue por Yape o Plin pero se marcó como efectivo, un retiro que no se anotó, o
+                      pérdida o robo. Conversa con {t.cajero}.
+                    </p>
+                  )
+                ) : (
+                  <p>Hay más dinero del que debería: puede ser un vuelto que no se entregó o un pago por Yape o Plin que se marcó como efectivo.</p>
+                )}
+              </div>
             )}
           </div>
         </div>
