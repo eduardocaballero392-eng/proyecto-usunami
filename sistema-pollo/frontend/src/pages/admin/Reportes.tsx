@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import api from '../../api/cliente';
-import { AnalisisPeriodo, TurnoReporte } from '../../api/tipos';
-import { Aviso, Spinner, Tarjeta, useDatos } from '../../components/ui';
-import { BarrasRanking, Kpi, LineaTiempo, TarjetaGrafico, Variacion } from '../../components/charts/Graficos';
-import { S, Scorto, fechaCorta, fechaHora, hora, hoyLima, num, sumarDias, variacion } from '../../utils/formato';
+import { AnalisisPeriodo, TurnoDetalle, TurnoReporte } from '../../api/tipos';
+import { Aviso, Modal, Spinner, Tarjeta, useDatos } from '../../components/ui';
+import { BarrasRanking, GraficoPastel, Kpi, LineaTiempo, TarjetaGrafico, Variacion } from '../../components/charts/Graficos';
+import { S, Scorto, fechaCorta, fechaHora, hora, horaDe, hoyLima, num, sumarDias, variacion } from '../../utils/formato';
 
-type Preset = 'hoy' | 'ayer' | 'semana' | 'semana_ant' | 'mes' | 'mes_ant' | 'rango';
+type Preset = 'hoy' | 'ayer' | 'semana' | 'semana_ant' | 'mes' | 'mes_ant' | 'dia' | 'rango';
 
 /** Lunes de la semana de `f` */
 const lunes = (f: string) => {
@@ -13,9 +13,11 @@ const lunes = (f: string) => {
   return sumarDias(f, -((dia + 6) % 7));
 };
 
-const calcularRango = (p: Preset, desde: string, hasta: string): [string, string] => {
+const calcularRango = (p: Preset, desde: string, hasta: string, dia: string): [string, string] => {
   const hoy = hoyLima();
   switch (p) {
+    case 'dia':
+      return [dia, dia];
     case 'hoy':
       return [hoy, hoy];
     case 'ayer':
@@ -42,8 +44,144 @@ const PRESETS: { valor: Preset; texto: string }[] = [
   { valor: 'semana_ant', texto: 'Semana anterior' },
   { valor: 'mes', texto: 'Este mes' },
   { valor: 'mes_ant', texto: 'Mes anterior' },
-  { valor: 'rango', texto: 'Personalizado' },
+  { valor: 'dia', texto: 'Personalizado (un día)' },
+  { valor: 'rango', texto: 'Rango de fechas' },
 ];
+
+const TIPOS: Record<string, string> = { MESA: 'Mesa', LLEVAR: 'Llevar', DELIVERY: 'Delivery' };
+
+/** Monto con signo: "Falta" en rojo, "Sobra" neutro, "Cuadra" en verde. */
+const Diferencia = ({ valor }: { valor: number }) =>
+  valor === 0 ? (
+    <span className="text-green-700 dark:text-green-400">✓ Cuadra</span>
+  ) : (
+    <span className={valor < 0 ? 'text-red-700 dark:text-red-400' : 'text-tinta'}>
+      {valor < 0 ? '▼ Falta ' : '▲ Sobra '}
+      {S(Math.abs(valor))}
+    </span>
+  );
+
+/** Detalle de un cierre de caja: de dónde sale el esperado y cada cobro del turno. */
+const DetalleCierre = ({ turnoId, onCerrar }: { turnoId: number; onCerrar: () => void }) => {
+  const { datos: t, error, cargando } = useDatos(() => api.get<TurnoDetalle>(`/reportes/turnos/${turnoId}`).then((r) => r.data), [turnoId]);
+  const [metodo, setMetodo] = useState<'EFECTIVO' | 'TODOS'>('EFECTIVO');
+  const pagos = t?.pagos.filter((p) => metodo === 'TODOS' || p.metodo === metodo) ?? [];
+  const recibido = pagos.reduce((s, p) => s + (p.montoRecibido ?? p.monto), 0);
+  const vueltos = pagos.reduce((s, p) => s + p.vuelto, 0);
+
+  return (
+    <Modal abierto titulo={t ? `Cierre de caja · ${t.cajero}` : 'Cierre de caja'} onCerrar={onCerrar} ancho="max-w-3xl">
+      {error && <Aviso>{error}</Aviso>}
+      {!t ? (
+        cargando && <Spinner texto="Cargando detalle…" />
+      ) : (
+        <div className="space-y-5">
+          <p className="text-sm text-tinta-3">
+            Apertura {fechaHora(t.apertura)} · Cierre {t.cierre ? fechaHora(t.cierre) : 'pendiente'} · {num(t.pedidos)} pedido(s) cobrados
+          </p>
+
+          {/* Cuadre paso a paso */}
+          <div className="rounded-xl border border-borde">
+            <dl className="num divide-y divide-borde/60 text-sm">
+              <div className="flex justify-between px-4 py-2">
+                <dt className="text-tinta-2">Monto inicial (sencillo)</dt>
+                <dd>{S(t.montoInicial)}</dd>
+              </div>
+              <div className="flex justify-between px-4 py-2">
+                <dt className="text-tinta-2">+ Cobrado en efectivo</dt>
+                <dd>{S(t.efectivo)}</dd>
+              </div>
+              <div className="flex justify-between px-4 py-2 font-semibold">
+                <dt>= Efectivo que debía haber</dt>
+                <dd>{t.montoEsperado !== null ? S(t.montoEsperado) : '—'}</dd>
+              </div>
+              <div className="flex justify-between px-4 py-2 font-semibold">
+                <dt>Efectivo contado al cerrar</dt>
+                <dd>{t.montoFinal !== null ? S(t.montoFinal) : '—'}</dd>
+              </div>
+              <div className="flex justify-between bg-fondo px-4 py-3 text-base font-bold">
+                <dt>Diferencia</dt>
+                <dd>{t.diferencia !== null ? <Diferencia valor={t.diferencia} /> : '—'}</dd>
+              </div>
+            </dl>
+          </div>
+          <p className="-mt-3 text-xs text-tinta-3">
+            Yape {S(t.yape)} · Plin {S(t.plin)} — no entran al cuadre porque no son efectivo en caja.
+          </p>
+
+          {t.diferencia !== null && t.diferencia < 0 && (
+            <Aviso tipo="info">
+              Faltan <b>{S(Math.abs(t.diferencia))}</b> en la caja. Revisa abajo los cobros en efectivo: un vuelto mal entregado, un pago
+              registrado como efectivo que en realidad fue Yape/Plin, o una salida de dinero no registrada son las causas más comunes.
+            </Aviso>
+          )}
+          {t.diferencia !== null && t.diferencia > 0 && (
+            <Aviso tipo="info">
+              Sobran <b>{S(t.diferencia)}</b> en la caja. Puede ser un vuelto no entregado o un pago Yape/Plin registrado como efectivo por error.
+            </Aviso>
+          )}
+
+          {/* Cobros del turno */}
+          <div>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold">Cobros del turno</h3>
+              <select value={metodo} onChange={(e) => setMetodo(e.target.value as 'EFECTIVO' | 'TODOS')} className="h-9 rounded-lg border border-borde bg-superficie px-2 text-sm" aria-label="Método de pago">
+                <option value="EFECTIVO">Sólo efectivo</option>
+                <option value="TODOS">Todos los métodos</option>
+              </select>
+            </div>
+            {!pagos.length ? (
+              <p className="py-6 text-center text-sm text-tinta-3">Sin cobros{metodo === 'EFECTIVO' ? ' en efectivo' : ''} en este turno</p>
+            ) : (
+              <div className="max-h-80 overflow-auto">
+                <table className="w-full min-w-[620px] text-sm">
+                  <thead className="sticky top-0 bg-superficie text-left text-tinta-3">
+                    <tr className="border-b border-borde">
+                      <th className="py-2 pr-3 font-medium">Hora</th>
+                      <th className="py-2 pr-3 font-medium">Pedido</th>
+                      <th className="py-2 pr-3 font-medium">Mozo</th>
+                      {metodo === 'TODOS' && <th className="py-2 pr-3 font-medium">Método</th>}
+                      <th className="py-2 pr-3 text-right font-medium">Cobrado</th>
+                      <th className="py-2 pr-3 text-right font-medium">Recibido</th>
+                      <th className="py-2 text-right font-medium">Vuelto</th>
+                    </tr>
+                  </thead>
+                  <tbody className="num">
+                    {pagos.map((p) => (
+                      <tr key={p.id_pagos} className="border-b border-borde/60">
+                        <td className="py-1.5 pr-3">{horaDe(p.creadoEn)}</td>
+                        <td className="py-1.5 pr-3">
+                          #{p.pedidoId} · {TIPOS[p.tipo] ?? p.tipo}
+                          {p.mesas ? ` ${p.mesas}` : ''}
+                          {p.comprobante && <span className="block text-xs text-tinta-3">{p.comprobante}</span>}
+                        </td>
+                        <td className="py-1.5 pr-3">{p.mozo}</td>
+                        {metodo === 'TODOS' && <td className="py-1.5 pr-3">{METODOS[p.metodo]}</td>}
+                        <td className="py-1.5 pr-3 text-right">{S(p.monto)}</td>
+                        <td className="py-1.5 pr-3 text-right">{p.montoRecibido !== null ? S(p.montoRecibido) : '—'}</td>
+                        <td className="py-1.5 text-right">{p.vuelto ? S(p.vuelto) : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot className="num font-semibold">
+                    <tr>
+                      <td className="py-2 pr-3" colSpan={metodo === 'TODOS' ? 4 : 3}>
+                        {num(pagos.length)} cobro(s)
+                      </td>
+                      <td className="py-2 pr-3 text-right">{S(pagos.reduce((s, p) => s + p.monto, 0))}</td>
+                      <td className="py-2 pr-3 text-right">{S(recibido)}</td>
+                      <td className="py-2 text-right">{S(vueltos)}</td>
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </Modal>
+  );
+};
 
 const METODOS: Record<string, string> = { EFECTIVO: 'Efectivo', YAPE: 'Yape', PLIN: 'Plin' };
 
@@ -52,8 +190,10 @@ const Reportes = () => {
   const [preset, setPreset] = useState<Preset>('mes');
   const [desdeP, setDesdeP] = useState(sumarDias(hoyLima(), -6));
   const [hastaP, setHastaP] = useState(hoyLima());
+  const [diaP, setDiaP] = useState(hoyLima());
   const [limite, setLimite] = useState(10);
-  const [desde, hasta] = calcularRango(preset, desdeP, hastaP);
+  const [turnoVer, setTurnoVer] = useState<number | null>(null);
+  const [desde, hasta] = calcularRango(preset, desdeP, hastaP, diaP);
 
   const { datos: a, error, cargando } = useDatos(
     () => api.get<AnalisisPeriodo>('/reportes/periodo', { params: { desde, hasta, limite } }).then((r) => r.data),
@@ -78,27 +218,35 @@ const Reportes = () => {
 
       {/* Filtros: una sola fila encima de todos los gráficos */}
       <div className="sticky top-[104px] z-10 -mx-4 flex flex-wrap items-end gap-2 border-b border-borde bg-fondo/95 px-4 py-3 backdrop-blur lg:top-0 lg:mx-0 lg:rounded-2xl lg:border lg:bg-superficie/95">
-        <div className="flex flex-wrap gap-1" role="group" aria-label="Período">
-          {PRESETS.map((p) => (
-            <button
-              key={p.valor}
-              onClick={() => setPreset(p.valor)}
-              aria-pressed={preset === p.valor}
-              className={`h-9 rounded-lg px-3 text-sm font-medium ${preset === p.valor ? 'bg-amber-500 text-white' : 'bg-superficie text-tinta-2 hover:bg-fondo lg:bg-fondo'}`}
-            >
-              {p.texto}
-            </button>
-          ))}
-        </div>
+        <label className="text-xs text-tinta-3">
+          Período
+          <select
+            value={preset}
+            onChange={(e) => setPreset(e.target.value as Preset)}
+            className="block h-9 min-w-[200px] rounded-lg border border-borde bg-superficie px-2 text-sm font-medium text-tinta"
+          >
+            {PRESETS.map((p) => (
+              <option key={p.valor} value={p.valor}>
+                {p.texto}
+              </option>
+            ))}
+          </select>
+        </label>
+        {preset === 'dia' && (
+          <label className="text-xs text-tinta-3">
+            Día
+            <input type="date" value={diaP} max={hoyLima()} onChange={(e) => e.target.value && setDiaP(e.target.value)} className="block h-9 rounded-lg border border-borde bg-superficie px-2 text-sm text-tinta" />
+          </label>
+        )}
         {preset === 'rango' && (
           <div className="flex items-end gap-2">
             <label className="text-xs text-tinta-3">
               Desde
-              <input type="date" value={desdeP} max={hastaP} onChange={(e) => setDesdeP(e.target.value)} className="block h-9 rounded-lg border border-borde bg-superficie px-2 text-sm text-tinta" />
+              <input type="date" value={desdeP} max={hastaP} onChange={(e) => e.target.value && setDesdeP(e.target.value)} className="block h-9 rounded-lg border border-borde bg-superficie px-2 text-sm text-tinta" />
             </label>
             <label className="text-xs text-tinta-3">
               Hasta
-              <input type="date" value={hastaP} min={desdeP} max={hoyLima()} onChange={(e) => setHastaP(e.target.value)} className="block h-9 rounded-lg border border-borde bg-superficie px-2 text-sm text-tinta" />
+              <input type="date" value={hastaP} min={desdeP} max={hoyLima()} onChange={(e) => e.target.value && setHastaP(e.target.value)} className="block h-9 rounded-lg border border-borde bg-superficie px-2 text-sm text-tinta" />
             </label>
           </div>
         )}
@@ -112,10 +260,9 @@ const Reportes = () => {
         <>
           {/* RF-027: resumen */}
           <Tarjeta>
-            <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-6 sm:grid-cols-3">
               <Kpi heroe etiqueta="Total vendido" valor={S(a.ventas.ventas)} pie={<Variacion pct={variacion(a.ventas.ventas, a.ventas.anterior.ventas)} contexto="vs. período anterior" />} />
               <Kpi etiqueta="Pedidos" valor={num(a.ventas.pedidos)} pie={<Variacion pct={variacion(a.ventas.pedidos, a.ventas.anterior.pedidos)} contexto="vs. período anterior" />} />
-              <Kpi etiqueta="Ticket promedio" valor={S(a.ventas.ticketPromedio)} pie={<Variacion pct={variacion(a.ventas.ticketPromedio, a.ventas.anterior.ticketPromedio)} contexto="vs. período anterior" />} />
               <Kpi etiqueta="Pedidos anulados" valor={num(a.ventas.anulados.pedidos)} pie={<p className="text-xs text-tinta-3">{S(a.ventas.anulados.monto)} no facturados</p>} />
             </div>
           </Tarjeta>
@@ -232,8 +379,9 @@ const Reportes = () => {
                   { titulo: '%', valor: (c) => `${c.porcentaje}%`, derecha: true },
                 ]}
               >
-                <BarrasRanking
-                  filas={a.categorias.map((c) => ({
+                <GraficoPastel
+                  centro={{ valor: Scorto(a.categorias.reduce((s, c) => s + c.total, 0)), etiqueta: 'Total' }}
+                  porciones={a.categorias.map((c) => ({
                     clave: c.id_categorias,
                     etiqueta: c.nombre,
                     valor: c.total,
@@ -316,7 +464,7 @@ const Reportes = () => {
           {/* RF-033 */}
           <Tarjeta>
             <h3 className="mb-1 font-semibold">Cierres de caja</h3>
-            <p className="mb-4 text-sm text-tinta-3">Diferencia = efectivo contado − efectivo esperado</p>
+            <p className="mb-4 text-sm text-tinta-3">Diferencia = efectivo contado − efectivo esperado · toca un cierre para ver su detalle</p>
             {turnos.error && <Aviso>{turnos.error}</Aviso>}
             {!turnos.datos?.length ? (
               <p className="py-6 text-center text-sm text-tinta-3">Sin turnos en este período</p>
@@ -339,7 +487,11 @@ const Reportes = () => {
                   </thead>
                   <tbody className="num">
                     {turnos.datos.map((t) => (
-                      <tr key={t.id_turnos_caja} className="border-b border-borde/60">
+                      <tr
+                        key={t.id_turnos_caja}
+                        onClick={() => setTurnoVer(t.id_turnos_caja)}
+                        className={`cursor-pointer border-b border-borde/60 hover:bg-fondo ${t.diferencia ? 'bg-red-500/5' : ''}`}
+                      >
                         <td className="py-2 pr-3">{t.cajero}</td>
                         <td className="py-2 pr-3">{fechaHora(t.apertura)}</td>
                         <td className="py-2 pr-3">{t.cierre ? fechaHora(t.cierre) : <span className="font-medium text-amber-700 dark:text-amber-400">Abierta</span>}</td>
@@ -353,12 +505,18 @@ const Reportes = () => {
                           {t.diferencia === null ? (
                             '—'
                           ) : t.diferencia === 0 ? (
-                            <span className="text-green-700 dark:text-green-400">✓ Cuadra</span>
+                            <Diferencia valor={0} />
                           ) : (
-                            <span className={t.diferencia < 0 ? 'text-red-700 dark:text-red-400' : 'text-tinta'}>
-                              {t.diferencia < 0 ? '▼ Falta ' : '▲ Sobra '}
-                              {S(Math.abs(t.diferencia))}
-                            </span>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setTurnoVer(t.id_turnos_caja);
+                              }}
+                              className="rounded-md px-1.5 py-0.5 underline decoration-dotted underline-offset-4 hover:bg-fondo"
+                              title="Ver detalle del descuadre"
+                            >
+                              <Diferencia valor={t.diferencia} />
+                            </button>
                           )}
                         </td>
                       </tr>
@@ -368,6 +526,7 @@ const Reportes = () => {
               </div>
             )}
           </Tarjeta>
+          {turnoVer !== null && <DetalleCierre turnoId={turnoVer} onCerrar={() => setTurnoVer(null)} />}
         </>
       )}
     </div>

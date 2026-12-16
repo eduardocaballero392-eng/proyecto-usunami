@@ -183,3 +183,23 @@ export interface TurnoReporte {
   plin: number;
   pedidos: number;
 }
+
+export interface PagoTurno {
+  id_pagos: number;
+  pedidoId: number;
+  metodo: 'EFECTIVO' | 'YAPE' | 'PLIN';
+  monto: number;
+  montoRecibido: number | null;
+  vuelto: number;
+  creadoEn: string;
+  tipo: string;
+  totalPedido: number;
+  mozo: string;
+  mesas: string | null;
+  comprobante: string | null;
+}
+
+export interface TurnoDetalle extends TurnoReporte {
+  totalVentas: number;
+  pagos: PagoTurno[];
+}

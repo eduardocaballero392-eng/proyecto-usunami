@@ -321,6 +321,106 @@ export const BarrasRanking = ({ filas, max }: { filas: FilaBarra[]; max?: number
   );
 };
 
+// --- Pastel (dona) con leyenda -----------------------------------------------------------------
+
+/** Paleta categórica legible en tono claro y oscuro; el gris queda para "Otros". */
+const PALETA = ['#3b82f6', '#f59e0b', '#10b981', '#a855f7', '#f43f5e', '#06b6d4', '#84cc16'];
+const GRIS_OTROS = '#94a3b8';
+
+export interface PorcionPastel {
+  clave: string | number;
+  etiqueta: string;
+  valor: number;
+  texto: string; // valor mostrado en la leyenda
+  tooltip?: string;
+}
+
+export const GraficoPastel = ({ porciones, centro }: { porciones: PorcionPastel[]; centro?: { valor: string; etiqueta: string } }) => {
+  const [activa, setActiva] = useState<number | null>(null);
+  // Más de 7 porciones: las menores se agrupan en "Otros" para que los colores se distingan
+  const ordenadas = [...porciones].filter((p) => p.valor > 0).sort((a, b) => b.valor - a.valor);
+  const total = ordenadas.reduce((s, p) => s + p.valor, 0);
+  const visibles: (PorcionPastel & { color: string })[] = ordenadas.slice(0, PALETA.length).map((p, i) => ({ ...p, color: PALETA[i] }));
+  if (ordenadas.length > PALETA.length) {
+    const resto = ordenadas.slice(PALETA.length - 1);
+    const valor = resto.reduce((s, p) => s + p.valor, 0);
+    visibles.splice(PALETA.length - 1, 1, {
+      clave: '__otros',
+      etiqueta: `Otros (${resto.length})`,
+      valor,
+      texto: `${((valor / total) * 100).toFixed(1)}%`,
+      tooltip: resto.map((p) => p.etiqueta).join(', '),
+      color: GRIS_OTROS,
+    });
+  }
+
+  const R = 90;
+  const r = 56;
+  const arco = (a0: number, a1: number, ext: number) => {
+    const p = (a: number, rad: number) => [100 + rad * Math.sin(a), 100 - rad * Math.cos(a)];
+    const grande = a1 - a0 > Math.PI ? 1 : 0;
+    const [x0, y0] = p(a0, ext);
+    const [x1, y1] = p(a1, ext);
+    const [x2, y2] = p(a1, r);
+    const [x3, y3] = p(a0, r);
+    return `M${x0},${y0} A${ext},${ext} 0 ${grande} 1 ${x1},${y1} L${x2},${y2} A${r},${r} 0 ${grande} 0 ${x3},${y3} Z`;
+  };
+
+  let acum = 0;
+  const sectores = visibles.map((p) => {
+    const a0 = (acum / total) * Math.PI * 2;
+    acum += p.valor;
+    // Un círculo completo no se puede dibujar con un solo arco
+    const a1 = Math.min((acum / total) * Math.PI * 2, a0 + Math.PI * 2 - 0.0001);
+    return { ...p, a0, a1 };
+  });
+  const sel = activa !== null ? sectores[activa] : null;
+
+  return (
+    <div className="flex flex-col items-center gap-5 sm:flex-row sm:items-center">
+      <svg viewBox="0 0 200 200" className="h-48 w-48 shrink-0" role="img" aria-label="Gráfico de pastel">
+        {sectores.map((s, i) => (
+          <path
+            key={s.clave}
+            d={arco(s.a0, s.a1, activa === i ? R + 6 : R)}
+            fill={s.color}
+            stroke="rgb(var(--superficie))"
+            strokeWidth={2}
+            opacity={activa === null || activa === i ? 1 : 0.45}
+            onPointerEnter={() => setActiva(i)}
+            onPointerLeave={() => setActiva(null)}
+            className="cursor-pointer transition-opacity"
+          />
+        ))}
+        <text x={100} y={96} textAnchor="middle" className="fill-tinta text-[17px] font-semibold">
+          {sel ? `${((sel.valor / total) * 100).toFixed(1)}%` : centro?.valor ?? ''}
+        </text>
+        <text x={100} y={116} textAnchor="middle" className="fill-tinta-3 text-[11px]">
+          {sel ? (sel.etiqueta.length > 16 ? `${sel.etiqueta.slice(0, 15)}…` : sel.etiqueta) : centro?.etiqueta ?? ''}
+        </text>
+      </svg>
+      <ul className="w-full min-w-0 flex-1 space-y-1.5">
+        {sectores.map((s, i) => (
+          <li
+            key={s.clave}
+            tabIndex={0}
+            title={s.tooltip}
+            onPointerEnter={() => setActiva(i)}
+            onPointerLeave={() => setActiva(null)}
+            onFocus={() => setActiva(i)}
+            onBlur={() => setActiva(null)}
+            className={`flex items-center gap-2 rounded-lg px-2 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${activa === i ? 'bg-fondo' : ''}`}
+          >
+            <span className="inline-block h-3 w-3 shrink-0 rounded-sm" style={{ background: s.color }} aria-hidden />
+            <span className="min-w-0 flex-1 truncate">{s.etiqueta}</span>
+            <span className="num font-medium">{s.texto}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+};
+
 // --- Medidor (una razón contra su total) ------------------------------------------------------
 
 export const Medidor = ({ valor, total, etiqueta }: { valor: number; total: number; etiqueta: string }) => {

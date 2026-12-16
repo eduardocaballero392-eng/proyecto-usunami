@@ -293,6 +293,44 @@ export const pedidosDelDia = async () => {
   }));
 };
 
+/** RF-033: detalle de un turno (cuadre + cada pago registrado) para revisar un descuadre. */
+export const detalleTurno = async (id: number) => {
+  const turno = await obtenerTurno(id);
+  const filas = await consultar<{
+    id_pagos: number; pedidoId: number; metodo: MetodoPago; monto: string; montoRecibido: string | null;
+    vuelto: string; creadoEn: string; tipo: string; total: string; mozo: string; mesas: string | null; comprobante: string | null;
+  }>(
+    `SELECT pg.id_pagos, pg.pedidoId, pg.metodo, pg.monto, pg.montoRecibido, pg.vuelto, pg.creadoEn,
+            p.tipo, p.total, u.nombre AS mozo,
+            (SELECT GROUP_CONCAT(m.numero ORDER BY m.numero SEPARATOR ', ')
+               FROM pedido_mesas pm JOIN mesas m ON m.id_mesas = pm.mesaId WHERE pm.pedidoId = p.id_pedidos) AS mesas,
+            (SELECT CONCAT(c.serie, '-', LPAD(c.numero, 8, '0')) FROM comprobantes c WHERE c.pedidoId = p.id_pedidos LIMIT 1) AS comprobante
+       FROM pagos pg
+       JOIN pedidos p ON p.id_pedidos = pg.pedidoId
+       JOIN usuarios u ON u.id_usuarios = p.usuarioId
+      WHERE pg.turnoCajaId = ?
+      ORDER BY pg.creadoEn, pg.id_pagos`,
+    [id]
+  );
+  return {
+    ...turno,
+    pagos: filas.map((f) => ({
+      id_pagos: f.id_pagos,
+      pedidoId: f.pedidoId,
+      metodo: f.metodo,
+      monto: aNumero(f.monto),
+      montoRecibido: f.montoRecibido !== null ? aNumero(f.montoRecibido) : null,
+      vuelto: aNumero(f.vuelto),
+      creadoEn: f.creadoEn,
+      tipo: f.tipo,
+      totalPedido: aNumero(f.total),
+      mozo: f.mozo,
+      mesas: f.mesas ?? null,
+      comprobante: f.comprobante ?? null,
+    })),
+  };
+};
+
 /** RF-033: historial de turnos (filtros por cajero y fechas). */
 export const listarTurnos = async (filtros: { usuarioId?: number; inicio: string; fin: string }) => {
   const params: unknown[] = [filtros.inicio, filtros.fin];

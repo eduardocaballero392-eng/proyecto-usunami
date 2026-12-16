@@ -77,7 +77,7 @@ const Dashboard = () => {
 
       {/* KPIs del día */}
       <Tarjeta>
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_1fr_1fr]">
+        <div className="grid gap-6 sm:grid-cols-3 lg:grid-cols-[1.4fr_1fr_1fr]">
           <Kpi
             heroe
             etiqueta="Ventas de hoy"
@@ -85,7 +85,6 @@ const Dashboard = () => {
             pie={<Variacion pct={variacion(d.hoy.ventas, d.ayer.ventasMismaHora)} contexto="vs. ayer a esta hora" />}
           />
           <Kpi etiqueta="Pedidos cobrados" valor={num(d.hoy.pedidos)} pie={<p className="text-xs text-tinta-3">{d.hoy.anulados} anulado(s) hoy</p>} />
-          <Kpi etiqueta="Ticket promedio" valor={S(d.hoy.ticketPromedio)} pie={<p className="text-xs text-tinta-3">Ayer cerró en {S(d.ayer.ventasDiaCompleto)}</p>} />
           <Kpi
             etiqueta="Hora pico"
             valor={d.hoy.horaPico ? hora(d.hoy.horaPico.hora) : '—'}

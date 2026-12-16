@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { query } from 'express-validator';
+import { param, query } from 'express-validator';
 import { autenticar, permitir } from '../middlewares/auth';
 import { ruta, validar } from '../middlewares/comunes';
 import * as reportes from '../services/reportes.service';
@@ -58,6 +58,14 @@ router.get(
   ruta(async (req, res) => {
     const r = rango(req.query);
     res.json(await caja.listarTurnos({ ...r, usuarioId: req.query.usuarioId ? Number(req.query.usuarioId) : undefined }));
+  })
+);
+router.get(
+  '/turnos/:id',
+  param('id').isInt({ min: 1 }).toInt(),
+  validar,
+  ruta(async (req, res) => {
+    res.json(await caja.detalleTurno(Number(req.params.id)));
   })
 );
 
