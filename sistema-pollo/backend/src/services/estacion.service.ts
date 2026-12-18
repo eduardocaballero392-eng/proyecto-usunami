@@ -66,10 +66,24 @@ interface FilaPendiente {
   contenido: string;
 }
 
-/** Tickets listos para imprimir, con los bytes ESC/POS en base64. */
-export const pendientes = async () => {
+/**
+ * Tickets listos para imprimir, con los bytes ESC/POS en base64.
+ *
+ * `areas`: las áreas que ESTA estación sabe imprimir (ids o nombres). Sólo se le entregan esas,
+ * para que un equipo sin impresoras (p. ej. un celular que abrió /impresion) no "robe" tickets,
+ * los rechace y gaste sus reintentos. Lista vacía → nada. Sin indicar → todas (agentes antiguos).
+ */
+export const pendientes = async (areas?: string[]) => {
+  if (areas && !areas.length) return [];
   const ahora = Date.now();
   for (const [id, desde] of entregadas) if (ahora - desde > RESERVA_MS) entregadas.delete(id);
+
+  const ids = (areas ?? []).filter((a) => /^\d+$/.test(a)).map(Number);
+  const nombres = (areas ?? []).filter((a) => !/^\d+$/.test(a)).map((a) => a.toUpperCase());
+  const filtroArea = areas
+    ? `AND (a.id_areas IN (${ids.length ? ids.map(() => '?').join(',') : 'NULL'})
+            OR UPPER(a.nombre) IN (${nombres.length ? nombres.map(() => '?').join(',') : 'NULL'}))`
+    : '';
 
   const filas = await consultar<FilaPendiente>(
     `SELECT i.id_impresiones, i.pedidoId, i.areaId, a.nombre AS area, i.tipo, i.ronda, i.intentos, i.contenido
@@ -77,9 +91,10 @@ export const pendientes = async () => {
       WHERE i.creadoEn >= NOW() - INTERVAL ? HOUR
         AND (i.estado = 'PENDIENTE'
              OR (i.estado = 'ERROR' AND i.intentos < ? AND i.actualizadoEn <= NOW() - INTERVAL ? SECOND))
+        ${filtroArea}
       ORDER BY i.id_impresiones
       LIMIT 30`,
-    [ANTIGUEDAD_MAX_HORAS, env.impresion.maxIntentos, env.impresion.esperaReintentoSeg]
+    [ANTIGUEDAD_MAX_HORAS, env.impresion.maxIntentos, env.impresion.esperaReintentoSeg, ...ids, ...nombres]
   );
 
   return filas

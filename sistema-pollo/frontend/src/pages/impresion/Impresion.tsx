@@ -194,7 +194,13 @@ const Impresion = () => {
     try {
       do {
         otraVez.current = false;
-        const { data } = await cliente().get<Trabajo[]>('/impresion/pendientes');
+        // Sólo pedir tickets de las áreas con impresora en este equipo. Si no tiene ninguna
+        // (p. ej. un celular que abrió esta página), no toma nada y la PC los imprime.
+        const misAreas = Object.entries(configRef.current.asignacion)
+          .filter(([, i]) => puertosRef.current[i] !== undefined)
+          .map(([areaId]) => areaId);
+        if (!misAreas.length) break;
+        const { data } = await cliente().get<Trabajo[]>('/impresion/pendientes', { params: { areas: misAreas.join(',') } });
         const grupos = new Map<number, Trabajo[]>();
         for (const t of data) grupos.set(t.areaId, [...(grupos.get(t.areaId) ?? []), t]);
         await Promise.all([...grupos.values()].map(async (g) => { for (const t of g) await imprimir(t); }));

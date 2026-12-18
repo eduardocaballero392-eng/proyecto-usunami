@@ -48,9 +48,12 @@ router.get(
 router.get(
   '/pendientes',
   autenticarEstacion,
-  ruta(async (_req, res) => {
+  ruta(async (req, res) => {
+    // ?areas=1,2 o ?areas=PARRILLA,CAJA: sólo las áreas que esta estación puede imprimir
+    const q = req.query.areas;
+    const areas = typeof q === 'string' ? q.split(',').map((a) => a.trim()).filter(Boolean).slice(0, 50) : undefined;
     // En otros modos el servidor imprime solo: la estación no debe duplicar tickets
-    res.json(env.impresion.modo === 'navegador' ? await estacion.pendientes() : []);
+    res.json(env.impresion.modo === 'navegador' ? await estacion.pendientes(areas) : []);
   })
 );
 

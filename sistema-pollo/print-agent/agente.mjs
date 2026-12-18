@@ -90,7 +90,10 @@ const ciclo = async () => {
   try {
     do {
       otraVez = false;
-      const trabajos = await pedir(config.servidor, '/impresion/pendientes', { token });
+      // Sólo las áreas que tienen puerto COM en config.json: el resto no se toca
+      const misAreas = Object.keys(config.impresoras).filter((a) => config.impresoras[a]);
+      if (!misAreas.length) break;
+      const trabajos = await pedir(config.servidor, `/impresion/pendientes?areas=${encodeURIComponent(misAreas.join(','))}`, { token });
       const grupos = new Map();
       for (const t of trabajos) grupos.set(t.area, [...(grupos.get(t.area) ?? []), t]);
       await Promise.all([...grupos.values()].map(async (g) => { for (const t of g) await imprimir(t); }));
