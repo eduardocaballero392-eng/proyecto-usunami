@@ -278,3 +278,20 @@ CREATE TABLE comprobantes (
   CONSTRAINT fk_comprobantes_pedido FOREIGN KEY (pedidoId) REFERENCES pedidos(id_pedidos),
   CONSTRAINT fk_comprobantes_serie  FOREIGN KEY (serie)    REFERENCES series(serie)
 ) ENGINE=InnoDB;
+
+-- ----------------------------------------------------------------------------
+-- 7. PRESAS DE GALLINA (stock que consume el Caldo de gallina completo)
+--    Ver migracion_presas.sql: crea la tabla, las columnas presaId y enlaza las opciones.
+-- ----------------------------------------------------------------------------
+CREATE TABLE presas (
+  id_presas      INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  nombre         VARCHAR(50)  NOT NULL,
+  stock          INT UNSIGNED NOT NULL DEFAULT 0,
+  orden          SMALLINT     NOT NULL DEFAULT 0,
+  actualizadoEn  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_presas_nombre (nombre)
+) ENGINE=InnoDB;
+ALTER TABLE opciones_producto       ADD COLUMN presaId INT UNSIGNED NULL,
+  ADD CONSTRAINT fk_opciones_presa FOREIGN KEY (presaId) REFERENCES presas(id_presas) ON DELETE SET NULL;
+ALTER TABLE detalle_pedido_opciones ADD COLUMN presaId INT UNSIGNED NULL,
+  ADD CONSTRAINT fk_dpo_presa FOREIGN KEY (presaId) REFERENCES presas(id_presas) ON DELETE SET NULL;

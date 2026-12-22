@@ -24,17 +24,25 @@ export const obtenerMenu = async (buscar?: string) => {
          FROM productos p WHERE p.activo = 1 ${filtro} ORDER BY p.categoriaId, p.orden, p.id_productos`,
       params
     ),
-    consultar<{ id_opciones_producto: number; productoId: number; nombre: string; precioExtra: string }>(
-      `SELECT o.id_opciones_producto, o.productoId, o.nombre, o.precioExtra
+    consultar<{ id_opciones_producto: number; productoId: number; nombre: string; precioExtra: string; presaId: number | null; stock: number | null }>(
+      `SELECT o.id_opciones_producto, o.productoId, o.nombre, o.precioExtra, o.presaId, pr.stock
          FROM opciones_producto o JOIN productos p ON p.id_productos = o.productoId
-        WHERE o.activa = 1 AND p.activo = 1 ORDER BY o.nombre`
+         LEFT JOIN presas pr ON pr.id_presas = o.presaId
+        WHERE o.activa = 1 AND p.activo = 1 ORDER BY pr.orden IS NULL, pr.orden, o.nombre`
     ),
   ]);
 
-  const opcionesPorProducto = new Map<number, { id_opciones_producto: number; nombre: string; precioExtra: number }[]>();
+  type OpcionMenu = { id_opciones_producto: number; nombre: string; precioExtra: number; presaId: number | null; stock: number | null };
+  const opcionesPorProducto = new Map<number, OpcionMenu[]>();
   for (const o of opciones) {
     const lista = opcionesPorProducto.get(o.productoId) ?? [];
-    lista.push({ id_opciones_producto: o.id_opciones_producto, nombre: o.nombre, precioExtra: aNumero(o.precioExtra) });
+    lista.push({
+      id_opciones_producto: o.id_opciones_producto,
+      nombre: o.nombre,
+      precioExtra: aNumero(o.precioExtra),
+      presaId: o.presaId,
+      stock: o.presaId ? Number(o.stock ?? 0) : null, // presas que quedan (sólo opciones que consumen presa)
+    });
     opcionesPorProducto.set(o.productoId, lista);
   }
 

@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronDown, Minus, Plus, Search, X } from 'lucide-react';
 import api from '../../api/cliente';
-import { CategoriaMenu, Opcion, ProductoMenu } from '../../api/tipos';
-import { useCarrito } from '../../context/CarritoContext';
+import { CategoriaMenu, Opcion, Presa, ProductoMenu } from '../../api/tipos';
+import { ItemCarrito, useCarrito } from '../../context/CarritoContext';
 import { Aviso, Boton, Modal, Spinner, useDatos } from '../../components/ui';
 import { S } from '../../utils/formato';
 
@@ -266,12 +266,25 @@ const Menu = () => {
         </Link>
       )}
 
-      {elegido && <ModalProducto producto={elegido} onCerrar={() => setElegido(null)} onAgregar={(ops, nota, cant) => { agregar(elegido, ops, nota, cant); setElegido(null); }} />}
+      {elegido && <ModalProducto producto={elegido} carrito={items} onCerrar={() => setElegido(null)} onAgregar={(ops, nota, cant) => { agregar(elegido, ops, nota, cant); setElegido(null); }} />}
     </div>
   );
 };
 
-const ModalProducto = ({ producto, onCerrar, onAgregar }: { producto: ProductoMenu; onCerrar: () => void; onAgregar: (o: Opcion[], nota: string, cant: number) => void }) => {
+const ModalProducto = ({ producto, carrito, onCerrar, onAgregar }: { producto: ProductoMenu; carrito: ItemCarrito[]; onCerrar: () => void; onAgregar: (o: Opcion[], nota: string, cant: number) => void }) => {
+  // Presas de gallina: stock fresco del servidor menos lo que ya está en el carrito sin enviar
+  const usaPresas = producto.opciones.some((o) => o.presaId);
+  const [stockPresas, setStockPresas] = useState<Map<number, number>>(
+    () => new Map(producto.opciones.filter((o) => o.presaId).map((o) => [o.presaId!, o.stock ?? 0]))
+  );
+  useEffect(() => {
+    if (!usaPresas) return;
+    api.get<Presa[]>('/presas').then((r) => setStockPresas(new Map(r.data.map((p) => [p.id_presas, p.stock])))).catch(() => {});
+  }, [usaPresas]);
+  const enCarritoPresa = (presaId: number) =>
+    carrito.reduce((s, i) => s + i.cantidad * i.opciones.filter((o) => o.presaId === presaId).length, 0);
+  const quedan = (o: Opcion) => (o.presaId ? Math.max(0, (stockPresas.get(o.presaId) ?? 0) - enCarritoPresa(o.presaId)) : null);
+
   // Opciones tipo checkbox (precioExtra = 0)
   const [opsCheck, setOpsCheck] = useState<Opcion[]>([]);
   // Opciones tipo contador (precioExtra > 0): guardamos {opcion, cantidad}
@@ -297,6 +310,9 @@ const ModalProducto = ({ producto, onCerrar, onAgregar }: { producto: ProductoMe
     const conts = opsCont.flatMap((x) => Array(x.cantidad).fill(x.opcion));
     return [...checks, ...conts];
   };
+
+  // Presas marcadas que no alcanzan para la cantidad elegida
+  const faltan = opsCheck.filter((o) => { const q = quedan(o); return q !== null && q < cant; });
 
   const sugerencias = ['Sin cebolla', 'Sin ají', 'Bien cocido', 'Término medio', 'Poca sal'];
 
@@ -338,12 +354,19 @@ const ModalProducto = ({ producto, onCerrar, onAgregar }: { producto: ProductoMe
             <div className="space-y-1">
               {opcionesCheck.map((o) => {
                 const sel = opsCheck.some((x) => x.id_opciones_producto === o.id_opciones_producto);
+                const q = quedan(o);
+                const agotada = q === 0 && !sel;
                 return (
-                  <label key={o.id_opciones_producto} className={`flex min-h-[48px] items-center gap-3 rounded-xl border px-3 ${sel ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/30' : 'border-borde'}`}>
-                    <input type="checkbox" checked={sel}
+                  <label key={o.id_opciones_producto} className={`flex min-h-[48px] items-center gap-3 rounded-xl border px-3 ${sel ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/30' : 'border-borde'} ${agotada ? 'opacity-50' : ''}`}>
+                    <input type="checkbox" checked={sel} disabled={agotada}
                       onChange={() => setOpsCheck((x) => sel ? x.filter((y) => y.id_opciones_producto !== o.id_opciones_producto) : [...x, o])}
                       className="h-5 w-5 accent-amber-500" />
                     <span className="flex-1">{o.nombre}</span>
+                    {q !== null && (
+                      <span className={`num rounded-full px-2.5 py-0.5 text-sm font-semibold ${q === 0 ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300' : q <= 3 ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300' : 'bg-fondo text-tinta-2'}`}>
+                        {q === 0 ? 'Agotado' : `Quedan ${q}`}
+                      </span>
+                    )}
                   </label>
                 );
               })}
@@ -371,8 +394,13 @@ const ModalProducto = ({ producto, onCerrar, onAgregar }: { producto: ProductoMe
             <span className="num w-8 text-center text-xl font-bold">{cant}</span>
             <button onClick={() => setCant((c) => Math.min(99, c + 1))} className="flex h-11 w-11 items-center justify-center rounded-xl bg-fondo" aria-label="Más"><Plus className="h-5 w-5" /></button>
           </div>
-          <Boton onClick={() => onAgregar(buildOps(), nota, cant)}>Agregar {S(unit * cant)}</Boton>
+          <Boton disabled={faltan.length > 0} onClick={() => onAgregar(buildOps(), nota, cant)}>Agregar {S(unit * cant)}</Boton>
         </div>
+        {faltan.length > 0 && (
+          <p className="text-sm text-red-700 dark:text-red-400">
+            No alcanzan las presas: {faltan.map((o) => `${o.nombre} (quedan ${quedan(o)})`).join(', ')}. Baja la cantidad o elige otra presa.
+          </p>
+        )}
       </div>
     </Modal>
   );

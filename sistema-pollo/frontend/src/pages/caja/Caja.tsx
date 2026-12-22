@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertTriangle, Ban, ChevronDown, ChevronUp, LayoutDashboard, Loader2, LogOut, Plus, Printer, Receipt, RefreshCw, Trash2, Wallet } from 'lucide-react';
+import { AlertTriangle, Ban, ChevronDown, ChevronUp, Drumstick, LayoutDashboard, Loader2, LogOut, Minus, Plus, Printer, Receipt, RefreshCw, Trash2, Wallet } from 'lucide-react';
 import api, { mensajeError } from '../../api/cliente';
-import { MetodoPago, Pedido, Turno } from '../../api/tipos';
+import { MetodoPago, Pedido, Presa, Turno } from '../../api/tipos';
 import { useAuth } from '../../context/AuthContext';
 import { Aviso, Boton, Campo, EstadoImpresion, Modal, Spinner, Tarjeta, useDatos } from '../../components/ui';
 import { S, fechaHora, horaDe, minutosDesde, tituloPedido } from '../../utils/formato';
@@ -21,6 +21,8 @@ const Caja = () => {
   const pedidos = useDatos(() => api.get<Pedido[]>('/pedidos/activos').then((r) => r.data), [], 15_000);
   const pedidosDia = useDatos(() => api.get<PedidoDia[]>('/caja/pedidos-dia').then((r) => r.data), [], 60_000);
   const errores = useDatos(() => api.get<ImpresionCola[]>('/admin/impresiones', { params: { estado: 'ERROR' } }).then((r) => r.data), [], 30_000);
+  const presas = useDatos(() => api.get<Presa[]>('/presas').then((r) => r.data), [], 30_000);
+  const [llenandoPresas, setLlenandoPresas] = useState(false);
   const estadoImpresion = useDatos(() => api.get<{ modo: string; estaciones: number }>('/impresion/estado').then((r) => r.data), [], 30_000);
   const [seleccionado, setSeleccionado] = useState<number | null>(null);
   const [cobrando, setCobrando] = useState<Pedido | null>(null);
@@ -35,6 +37,7 @@ const Caja = () => {
     turno.recargar(true);
     errores.recargar(true);
     pedidosDia.recargar(true);
+    presas.recargar(true);
   };
   const pedidoSel = pedidos.datos?.find((p) => p.id_pedidos === seleccionado) ?? null;
 
@@ -96,6 +99,23 @@ const Caja = () => {
                 <div><dt className="text-tinta-3">En caja</dt><dd className="font-medium">{S(turno.datos.montoEsperado)}</dd></div>
               </dl>
               <Boton variante="secundario" className="ml-auto" onClick={() => setCerrando(true)}>Cerrar turno</Boton>
+            </div>
+          </Tarjeta>
+        )}
+
+        {/* Presas de gallina (Caldo de gallina completo) */}
+        {!!presas.datos?.length && (
+          <Tarjeta>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <p className="flex items-center gap-2 font-semibold"><Drumstick className="h-5 w-5 text-amber-500" /> Presas de gallina</p>
+              <ul className="num flex flex-wrap gap-2 text-sm">
+                {presas.datos.map((p) => (
+                  <li key={p.id_presas} className={`rounded-full px-3 py-1 ${p.stock === 0 ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300' : p.stock <= 3 ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300' : 'bg-fondo text-tinta-2'}`}>
+                    {p.nombre} <b>{p.stock}</b>
+                  </li>
+                ))}
+              </ul>
+              <Boton variante="secundario" className="ml-auto" onClick={() => setLlenandoPresas(true)}><Plus className="h-4 w-4" /> Llenar presas</Boton>
             </div>
           </Tarjeta>
         )}
@@ -231,6 +251,10 @@ const Caja = () => {
           onCobrar={() => setCobrando(pedidoSel)}
           onAviso={setAviso}
         />
+      )}
+      {llenandoPresas && presas.datos && (
+        <LlenarPresas presas={presas.datos} onCerrar={() => setLlenandoPresas(false)}
+          onGuardado={(lista) => { presas.setDatos(lista); setLlenandoPresas(false); setAviso({ tipo: 'exito', texto: 'Presas actualizadas' }); }} />
       )}
       {verCobrado !== null && (
         <DetalleCobrado
@@ -548,6 +572,71 @@ const DetallePedido = ({ pedido, puedeCobrar, onCerrar, onCambio, onCobrar, onAv
 
 // --- Cobro (RF-022) ---
 interface LineaPago { metodo: MetodoPago; monto: string; recibido: string }
+/** El cajero suma las presas que llegaron, o corrige el conteo si no cuadra. */
+const LlenarPresas = ({ presas, onCerrar, onGuardado }: { presas: Presa[]; onCerrar: () => void; onGuardado: (p: Presa[]) => void }) => {
+  const [modo, setModo] = useState<'agregar' | 'corregir'>('agregar');
+  const [valores, setValores] = useState<Record<number, number>>({});
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState('');
+
+  const valor = (p: Presa) => valores[p.id_presas] ?? (modo === 'agregar' ? 0 : p.stock);
+  const poner = (id: number, n: number) => setValores((v) => ({ ...v, [id]: Math.max(0, Math.min(999, n)) }));
+  const cambiarModo = (m: 'agregar' | 'corregir') => { setModo(m); setValores({}); };
+
+  const cambios = presas
+    .filter((p) => (modo === 'agregar' ? valor(p) > 0 : valor(p) !== p.stock))
+    .map((p) => (modo === 'agregar' ? { id_presas: p.id_presas, agregar: valor(p) } : { id_presas: p.id_presas, stock: valor(p) }));
+
+  const guardar = async () => {
+    setGuardando(true);
+    setError('');
+    try {
+      const { data } = await api.patch<Presa[]>('/presas', { cambios });
+      onGuardado(data);
+    } catch (e) {
+      setError(mensajeError(e));
+      setGuardando(false);
+    }
+  };
+
+  return (
+    <Modal abierto titulo="Llenar presas de gallina" onCerrar={onCerrar}>
+      <div className="space-y-4">
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-fondo p-1 text-sm font-medium">
+          {(['agregar', 'corregir'] as const).map((m) => (
+            <button key={m} onClick={() => cambiarModo(m)}
+              className={`h-10 rounded-lg ${modo === m ? 'bg-superficie shadow-sm' : 'text-tinta-3'}`}>
+              {m === 'agregar' ? 'Llegaron más' : 'Corregir conteo'}
+            </button>
+          ))}
+        </div>
+        <p className="text-sm text-tinta-3">
+          {modo === 'agregar' ? 'Pon cuántas presas llegaron de cada una: se suman a las que hay.' : 'Pon cuántas presas hay exactamente ahora.'}
+        </p>
+        <ul className="space-y-2">
+          {presas.map((p) => (
+            <li key={p.id_presas} className="flex min-h-[52px] items-center gap-3 rounded-xl border border-borde px-3">
+              <span className="flex-1">
+                <span className="font-medium">{p.nombre}</span>
+                <span className="block text-xs text-tinta-3">
+                  Hay {p.stock}{modo === 'agregar' && valor(p) > 0 ? ` → quedarán ${p.stock + valor(p)}` : ''}
+                </span>
+              </span>
+              <button onClick={() => poner(p.id_presas, valor(p) - 1)} className="flex h-10 w-10 items-center justify-center rounded-xl bg-fondo" aria-label={`Menos ${p.nombre}`}><Minus className="h-4 w-4" /></button>
+              <input type="number" inputMode="numeric" min={0} max={999} value={valor(p)}
+                onChange={(e) => poner(p.id_presas, Number(e.target.value) || 0)}
+                className="num h-10 w-16 rounded-xl border border-borde bg-superficie text-center text-lg font-bold" aria-label={p.nombre} />
+              <button onClick={() => poner(p.id_presas, valor(p) + 1)} className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500 text-white" aria-label={`Más ${p.nombre}`}><Plus className="h-4 w-4" /></button>
+            </li>
+          ))}
+        </ul>
+        {error && <Aviso>{error}</Aviso>}
+        <Boton className="w-full" cargando={guardando} disabled={!cambios.length} onClick={guardar}>Guardar</Boton>
+      </div>
+    </Modal>
+  );
+};
+
 const METODOS: MetodoPago[] = ['EFECTIVO', 'YAPE', 'PLIN'];
 const centimos = (s: string) => Math.round(Number(s || 0) * 100);
 

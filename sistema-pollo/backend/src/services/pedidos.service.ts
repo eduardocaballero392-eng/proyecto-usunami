@@ -4,6 +4,7 @@ import { TipoPedido, UsuarioSesion } from '../types';
 import { aCentimos, aNumero, deCentimos } from '../utils/dinero';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../utils/errors';
 import * as impresion from './impresion.service';
+import * as presas from './presas.service';
 import * as plantillas from '../printing/plantillas';
 
 export interface ItemSolicitud {
@@ -63,7 +64,7 @@ const insertarItems = async (conn: Conexion, pedidoId: number, tipo: TipoPedido,
   const mapaOpciones = new Map<number, RowDataPacket>();
   if (idsOpciones.length) {
     const [ops] = await conn.query<RowDataPacket[]>(
-      `SELECT id_opciones_producto, productoId, nombre, precioExtra FROM opciones_producto
+      `SELECT id_opciones_producto, productoId, nombre, precioExtra, presaId FROM opciones_producto
         WHERE id_opciones_producto IN (${idsOpciones.map(() => '?').join(',')}) AND activa = 1`,
       idsOpciones
     );
@@ -71,6 +72,7 @@ const insertarItems = async (conn: Conexion, pedidoId: number, tipo: TipoPedido,
   }
 
   let subtotal = 0;
+  const consumoPresas = new Map<number, number>(); // presaId → presas que usa este pedido
   for (const item of items) {
     const prod = mapaProductos.get(item.productoId);
     if (!prod) throw new ValidationError(`El producto #${item.productoId} no existe o no está disponible`);
@@ -95,11 +97,13 @@ const insertarItems = async (conn: Conexion, pedidoId: number, tipo: TipoPedido,
     );
     for (const o of opciones) {
       await conn.query(
-        'INSERT INTO detalle_pedido_opciones (detallePedidoId, opcionId, nombre, precioExtra) VALUES (?, ?, ?, ?)',
-        [res.insertId, o.id_opciones_producto, o.nombre, o.precioExtra]
+        'INSERT INTO detalle_pedido_opciones (detallePedidoId, opcionId, nombre, precioExtra, presaId) VALUES (?, ?, ?, ?, ?)',
+        [res.insertId, o.id_opciones_producto, o.nombre, o.precioExtra, o.presaId ?? null]
       );
+      if (o.presaId) consumoPresas.set(o.presaId, (consumoPresas.get(o.presaId) ?? 0) + item.cantidad);
     }
   }
+  await presas.descontar(conn, consumoPresas);
   return subtotal;
 };
 
@@ -215,6 +219,7 @@ export const anularItem = async (pedidoId: number, itemId: number, motivoRecibid
       'UPDATE detalle_pedidos SET anulado = 1, anuladoPor = ?, anuladoEn = NOW(), motivoAnulacion = ? WHERE id_detalle_pedidos = ?',
       [usuario.id, motivo, itemId]
     );
+    await presas.devolverDeItems(conn, [itemId]);
     // Sin ticket de anulación: el plato sólo deja de contar en el sistema
     return { total: await recalcularTotal(conn, pedidoId) };
   });
@@ -238,6 +243,12 @@ export const quitarRecargo = async (pedidoId: number, itemId: number, usuario: U
 export const anularPedido = async (pedidoId: number, motivo: string | undefined, usuario: UsuarioSesion) =>
   enTransaccion(async (conn) => {
     await bloquearPedidoAbierto(conn, pedidoId, usuario);
+    // Los platos ya anulados uno por uno devolvieron sus presas antes
+    const [vigentes] = await conn.query<RowDataPacket[]>(
+      'SELECT id_detalle_pedidos FROM detalle_pedidos WHERE pedidoId = ? AND anulado = 0',
+      [pedidoId]
+    );
+    await presas.devolverDeItems(conn, vigentes.map((v) => v.id_detalle_pedidos as number));
     await conn.query(
       "UPDATE pedidos SET estado = 'ANULADO', anuladoPor = ?, anuladoEn = NOW(), motivoAnulacion = ? WHERE id_pedidos = ?",
       [usuario.id, motivo?.trim() || MOTIVO_POR_DEFECTO, pedidoId]

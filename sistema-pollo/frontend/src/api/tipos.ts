@@ -30,7 +30,11 @@ export interface Opcion {
   id_opciones_producto: number;
   nombre: string;
   precioExtra: number;
+  presaId?: number | null; // si consume una presa de gallina
+  stock?: number | null;   // presas que quedan (sólo si presaId)
 }
+
+export interface Presa { id_presas: number; nombre: string; stock: number }
 
 export interface ProductoMenu {
   id_productos: number;

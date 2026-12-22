@@ -9,6 +9,7 @@ import { manejarErrores, noEncontrado } from './middlewares/comunes';
 import authRoutes from './routes/auth.routes';
 import pedidosRoutes from './routes/pedidos.routes';
 import cajaRoutes from './routes/caja.routes';
+import presasRoutes from './routes/presas.routes';
 import reportesRoutes from './routes/reportes.routes';
 import adminRoutes from './routes/admin.routes';
 import parrillaRoutes from './routes/parrilla.routes';
@@ -44,6 +45,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/impresion', impresionRoutes);
 app.use('/api', pedidosRoutes); // /api/menu, /api/mesas, /api/pedidos/*
 app.use('/api/caja', cajaRoutes);
+app.use('/api/presas', presasRoutes);
 app.use('/api/reportes', reportesRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/parrilla', parrillaRoutes);
