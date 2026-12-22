@@ -147,7 +147,7 @@ export const cerrarTurno = async (usuario: UsuarioSesion, montoFinal: number) =>
 /**
  * RF-022 / RF-023 / RF-024: cobro en una sola transacción.
  *   pedido FOR UPDATE → valida Σpagos = total → inserta pagos → numera boleta (serie FOR UPDATE)
- *   → marca PAGADO (libera mesas) → encola boleta en impresora de Caja.
+ *   → marca PAGADO (libera mesas). No imprime: la boleta se imprime a pedido con imprimirBoleta().
  */
 export const cobrar = async (pedidoId: number, pagos: PagoSolicitud[], usuario: UsuarioSesion) => {
   if (!pagos?.length) throw new ValidationError('Registra al menos un pago');
@@ -205,7 +205,30 @@ export const cobrar = async (pedidoId: number, pagos: PagoSolicitud[], usuario: 
 
     await conn.query("UPDATE pedidos SET estado = 'PAGADO', pagadoEn = NOW() WHERE id_pedidos = ?", [pedidoId]);
 
-    // Boleta
+    return {
+      comprobante: `${SERIE_BOLETA}-${String(numero).padStart(8, '0')}`,
+      total: deCentimos(totalC),
+      vuelto: deCentimos(pagosCalc.reduce((s, p) => s + p.vueltoC, 0)),
+    };
+  });
+
+  // La boleta ya no se imprime al cobrar: el cajero la imprime cuando la pida el cliente (imprimirBoleta)
+  return {
+    mensaje: 'Cobro realizado correctamente',
+    comprobante: resultado.comprobante,
+    total: resultado.total,
+    vuelto: resultado.vuelto,
+  };
+};
+
+/** Imprime la boleta de un pedido ya cobrado, sólo cuando el cajero lo pide. Sirve también para reimprimir. */
+export const imprimirBoleta = async (pedidoId: number) => {
+  const idImp = await enTransaccion(async (conn) => {
+    const [[pedido]] = await conn.query<RowDataPacket[]>('SELECT estado FROM pedidos WHERE id_pedidos = ?', [pedidoId]);
+    if (!pedido) throw new NotFoundError('Pedido no encontrado');
+    const [[comp]] = await conn.query<RowDataPacket[]>('SELECT serie, numero, total FROM comprobantes WHERE pedidoId = ?', [pedidoId]);
+    if (pedido.estado !== 'PAGADO' || !comp) throw new ConflictError('El pedido todavía no está cobrado: cóbralo primero');
+
     const cab = await impresion.cabeceraPedido(conn, pedidoId);
     const [items] = await conn.query<RowDataPacket[]>(
       `SELECT d.cantidad, pr.nombre AS descripcion, d.precioUnitario, d.recargoUnitario
@@ -213,9 +236,13 @@ export const cobrar = async (pedidoId: number, pagos: PagoSolicitud[], usuario: 
         WHERE d.pedidoId = ? AND d.anulado = 0 ORDER BY d.id_detalle_pedidos`,
       [pedidoId]
     );
+    const [pagos] = await conn.query<RowDataPacket[]>(
+      'SELECT metodo, monto, montoRecibido, vuelto FROM pagos WHERE pedidoId = ? ORDER BY id_pagos',
+      [pedidoId]
+    );
     const doc = plantillas.boleta(
-      SERIE_BOLETA,
-      numero,
+      comp.serie,
+      Number(comp.numero),
       cab,
       items.map((i) => ({
         cantidad: i.cantidad,
@@ -223,31 +250,18 @@ export const cobrar = async (pedidoId: number, pagos: PagoSolicitud[], usuario: 
         precioUnitario: aNumero(i.precioUnitario),
         recargoUnitario: aNumero(i.recargoUnitario),
       })),
-      deCentimos(totalC),
-      pagosCalc.map((p) => ({
+      aNumero(comp.total),
+      pagos.map((p) => ({
         metodo: p.metodo,
-        monto: deCentimos(p.montoC),
-        montoRecibido: p.recibidoC !== null ? deCentimos(p.recibidoC) : null,
-        vuelto: deCentimos(p.vueltoC),
+        monto: aNumero(p.monto),
+        montoRecibido: p.montoRecibido !== null ? aNumero(p.montoRecibido) : null,
+        vuelto: aNumero(p.vuelto),
       }))
     );
-    const idImp = await impresion.encolar(conn, { pedidoId, areaId: await impresion.areaCaja(conn), tipo: 'BOLETA', doc });
-
-    return {
-      comprobante: `${SERIE_BOLETA}-${String(numero).padStart(8, '0')}`,
-      total: deCentimos(totalC),
-      vuelto: deCentimos(pagosCalc.reduce((s, p) => s + p.vueltoC, 0)),
-      idImp,
-    };
+    return impresion.encolar(conn, { pedidoId, areaId: await impresion.areaCaja(conn), tipo: 'BOLETA', doc });
   });
-
-  impresion.procesarEnSegundoPlano([resultado.idImp]);
-  return {
-    mensaje: 'Cobro realizado correctamente',
-    comprobante: resultado.comprobante,
-    total: resultado.total,
-    vuelto: resultado.vuelto,
-  };
+  impresion.procesarEnSegundoPlano([idImp]);
+  return { mensaje: 'Imprimiendo boleta' };
 };
 
 /** Pedidos cobrados hoy (para reimpresión de boletas desde Caja). */

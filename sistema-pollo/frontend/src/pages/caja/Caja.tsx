@@ -44,8 +44,8 @@ const Caja = () => {
   const reimprimir = async (pedidoId: number) => {
     setReimprimiendo(pedidoId);
     try {
-      await api.post(`/pedidos/${pedidoId}/reimprimir`);
-      setAviso({ tipo: 'exito', texto: 'Boleta reenviada a impresora' });
+      await api.post(`/caja/pedidos/${pedidoId}/boleta`);
+      setAviso({ tipo: 'exito', texto: 'Imprimiendo boleta' });
     } catch (e) {
       setAviso({ tipo: 'error', texto: mensajeError(e) });
     } finally {
@@ -227,9 +227,9 @@ const Caja = () => {
                             className="text-sm"
                             cargando={reimprimiendo === p.id_pedidos}
                             onClick={() => reimprimir(p.id_pedidos)}
-                            title="Volver a imprimir la boleta"
+                            title="Imprimir la boleta"
                           >
-                            <Printer className="h-4 w-4" /> Reimprimir
+                            <Printer className="h-4 w-4" /> Boleta
                           </Boton>
                         </li>
                       );
@@ -259,6 +259,7 @@ const Caja = () => {
       {verCobrado !== null && (
         <DetalleCobrado
           pedidoId={verCobrado}
+          imprimiendo={reimprimiendo === verCobrado}
           onCerrar={() => setVerCobrado(null)}
           onReimprimir={() => reimprimir(verCobrado)}
           onAnulado={(msg) => {
@@ -272,10 +273,11 @@ const Caja = () => {
         <Cobro
           pedido={cobrando}
           onCerrar={() => setCobrando(null)}
-          onCobrado={(msg) => {
+          onCobrado={(msg, pedidoId) => {
             setCobrando(null);
             setSeleccionado(null);
             setAviso({ tipo: 'exito', texto: msg });
+            setVerCobrado(pedidoId); // se ve en pantalla; la boleta se imprime sólo si el cajero la pide
             refrescar();
           }}
         />
@@ -361,8 +363,8 @@ interface PedidoCobrado extends Pedido {
   comprobante: { serie: string; numero: number } | null;
 }
 
-const DetalleCobrado = ({ pedidoId, onCerrar, onReimprimir, onAnulado }: {
-  pedidoId: number; onCerrar: () => void; onReimprimir: () => void; onAnulado: (msg: string) => void;
+const DetalleCobrado = ({ pedidoId, imprimiendo, onCerrar, onReimprimir, onAnulado }: {
+  pedidoId: number; imprimiendo: boolean; onCerrar: () => void; onReimprimir: () => void; onAnulado: (msg: string) => void;
 }) => {
   const detalle = useDatos(() => api.get<PedidoCobrado>(`/pedidos/${pedidoId}`).then((r) => r.data), [pedidoId]);
   const [anulando, setAnulando] = useState(false);
@@ -438,11 +440,11 @@ const DetalleCobrado = ({ pedidoId, onCerrar, onReimprimir, onAnulado }: {
             </div>
           ) : (
             <div className="mt-4 flex flex-wrap justify-end gap-2">
-              <Boton variante="secundario" onClick={onReimprimir}>
-                <Printer className="h-4 w-4" /> Reimprimir
-              </Boton>
-              <Boton variante="peligro" onClick={() => setAnulando(true)}>
+              <Boton variante="peligro" className="mr-auto" onClick={() => setAnulando(true)}>
                 <Ban className="h-4 w-4" /> Anular cobro
+              </Boton>
+              <Boton cargando={imprimiendo} onClick={onReimprimir}>
+                <Printer className="h-4 w-4" /> Imprimir boleta
               </Boton>
             </div>
           )}
@@ -552,7 +554,7 @@ const DetallePedido = ({ pedido, puedeCobrar, onCerrar, onCambio, onCobrar, onAv
           </Boton>
         )}
         <Boton variante="secundario" onClick={() => ejecutar(() => api.post(`/pedidos/${pedido.id_pedidos}/reimprimir`), 'Reimprimiendo comandas')}>
-          <Printer className="h-4 w-4" /> Reimprimir
+          <Printer className="h-4 w-4" /> Reimprimir comanda
         </Boton>
         <Boton
           variante="secundario"
@@ -640,7 +642,7 @@ const LlenarPresas = ({ presas, onCerrar, onGuardado }: { presas: Presa[]; onCer
 const METODOS: MetodoPago[] = ['EFECTIVO', 'YAPE', 'PLIN'];
 const centimos = (s: string) => Math.round(Number(s || 0) * 100);
 
-const Cobro = ({ pedido, onCerrar, onCobrado }: { pedido: Pedido; onCerrar: () => void; onCobrado: (msg: string) => void }) => {
+const Cobro = ({ pedido, onCerrar, onCobrado }: { pedido: Pedido; onCerrar: () => void; onCobrado: (msg: string, pedidoId: number) => void }) => {
   const [pagos, setPagos] = useState<LineaPago[]>([{ metodo: 'EFECTIVO', monto: pedido.total.toFixed(2), recibido: '' }]);
   const [error, setError] = useState('');
   const [enviando, setEnviando] = useState(false);
@@ -666,7 +668,7 @@ const Cobro = ({ pedido, onCerrar, onCobrado }: { pedido: Pedido; onCerrar: () =
         pedidoId: pedido.id_pedidos,
         pagos: pagos.map((p) => ({ metodo: p.metodo, monto: Number(p.monto), montoRecibido: p.metodo === 'EFECTIVO' && p.recibido ? Number(p.recibido) : undefined })),
       });
-      onCobrado(`${data.comprobante} cobrado${data.vuelto > 0 ? ` · Vuelto ${S(data.vuelto)}` : ''}`);
+      onCobrado(`${data.comprobante} cobrado${data.vuelto > 0 ? ` · Vuelto ${S(data.vuelto)}` : ''}`, pedido.id_pedidos);
     } catch (e) {
       setError(mensajeError(e));
     } finally {
@@ -720,7 +722,7 @@ const Cobro = ({ pedido, onCerrar, onCobrado }: { pedido: Pedido; onCerrar: () =
           {efectivoInsuficiente && <p className="font-medium text-red-700 dark:text-red-400">El efectivo recibido es menor al monto</p>}
           {vueltoC > 0 && <p className="text-xl font-semibold">Vuelto: {S(vueltoC / 100)}</p>}
         </div>
-        <Boton className="w-full" disabled={!valido} cargando={enviando} onClick={cobrar}>Confirmar cobro e imprimir boleta</Boton>
+        <Boton className="w-full" disabled={!valido} cargando={enviando} onClick={cobrar}>Confirmar cobro</Boton>
       </div>
     </Modal>
   );

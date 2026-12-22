@@ -65,4 +65,13 @@ router.post(
   })
 );
 
+// POST /api/caja/pedidos/:id/boleta — imprime la boleta sólo cuando el cajero la pide
+router.post('/pedidos/:id/boleta',
+  param('id').isInt({ min: 1 }).toInt(),
+  validar,
+  ruta(async (req, res) => {
+    res.json(await caja.imprimirBoleta(Number(req.params.id)));
+  })
+);
+
 export default router;
