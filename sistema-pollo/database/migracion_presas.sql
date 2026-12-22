@@ -17,11 +17,16 @@ CREATE TABLE IF NOT EXISTS presas (
 
 INSERT IGNORE INTO presas (nombre, orden) VALUES ('Ala', 1), ('Entrepierna', 2), ('Pecho', 3), ('Pierna', 4);
 
-ALTER TABLE opciones_producto ADD COLUMN IF NOT EXISTS presaId INT UNSIGNED NULL;
-ALTER TABLE opciones_producto ADD CONSTRAINT fk_opciones_presa FOREIGN KEY IF NOT EXISTS (presaId) REFERENCES presas(id_presas) ON DELETE SET NULL;
+-- Columnas presaId (compatible con MySQL y MariaDB: sólo se agregan si faltan)
+SET @falta := (SELECT COUNT(*) = 0 FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'opciones_producto' AND COLUMN_NAME = 'presaId');
+SET @sql := IF(@falta, 'ALTER TABLE opciones_producto ADD COLUMN presaId INT UNSIGNED NULL, ADD CONSTRAINT fk_opciones_presa FOREIGN KEY (presaId) REFERENCES presas(id_presas) ON DELETE SET NULL', 'DO 0');
+PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
 
-ALTER TABLE detalle_pedido_opciones ADD COLUMN IF NOT EXISTS presaId INT UNSIGNED NULL;
-ALTER TABLE detalle_pedido_opciones ADD CONSTRAINT fk_dpo_presa FOREIGN KEY IF NOT EXISTS (presaId) REFERENCES presas(id_presas) ON DELETE SET NULL;
+SET @falta := (SELECT COUNT(*) = 0 FROM information_schema.COLUMNS
+                WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'detalle_pedido_opciones' AND COLUMN_NAME = 'presaId');
+SET @sql := IF(@falta, 'ALTER TABLE detalle_pedido_opciones ADD COLUMN presaId INT UNSIGNED NULL, ADD CONSTRAINT fk_dpo_presa FOREIGN KEY (presaId) REFERENCES presas(id_presas) ON DELETE SET NULL', 'DO 0');
+PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
 
 -- Caldo de gallina completo: una opción por presa (agrega la que falte, p. ej. Pierna)
 INSERT INTO opciones_producto (productoId, nombre, precioExtra)
