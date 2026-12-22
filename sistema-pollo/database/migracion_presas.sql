@@ -28,17 +28,18 @@ SET @falta := (SELECT COUNT(*) = 0 FROM information_schema.COLUMNS
 SET @sql := IF(@falta, 'ALTER TABLE detalle_pedido_opciones ADD COLUMN presaId INT UNSIGNED NULL, ADD CONSTRAINT fk_dpo_presa FOREIGN KEY (presaId) REFERENCES presas(id_presas) ON DELETE SET NULL', 'DO 0');
 PREPARE st FROM @sql; EXECUTE st; DEALLOCATE PREPARE st;
 
+-- (COLLATE explícito: presas puede tener otra intercalación que opciones_producto)
 -- Caldo de gallina completo: una opción por presa (agrega la que falte, p. ej. Pierna)
 INSERT INTO opciones_producto (productoId, nombre, precioExtra)
 SELECT p.id_productos, pr.nombre, 0.00
   FROM productos p
   JOIN presas pr
  WHERE p.nombre = 'Caldo de gallina completo'
-   AND NOT EXISTS (SELECT 1 FROM opciones_producto o WHERE o.productoId = p.id_productos AND o.nombre = pr.nombre);
+   AND NOT EXISTS (SELECT 1 FROM opciones_producto o WHERE o.productoId = p.id_productos AND o.nombre = pr.nombre COLLATE utf8mb4_unicode_ci);
 
 -- Enlaza esas opciones con su presa
 UPDATE opciones_producto o
   JOIN productos p ON p.id_productos = o.productoId
-  JOIN presas pr   ON pr.nombre = o.nombre
+  JOIN presas pr   ON pr.nombre COLLATE utf8mb4_unicode_ci = o.nombre
    SET o.presaId = pr.id_presas, o.activa = 1
  WHERE p.nombre = 'Caldo de gallina completo';
